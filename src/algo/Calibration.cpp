@@ -199,8 +199,12 @@ Analysis analyze(const Session& s) {
         a.warnings << "未达到原版自动结束条件，仅供诊断";
     if (sel.missing)
         a.warnings << "存在缺帧批次，禁止写入";
-    if (s.task == "mag" && s.width == 15)
-        a.warnings << "原版 get_mag 用 10 列筛选、15 列求解，待设备核实";
+    if (s.task == "mag" && s.width == 15) {
+        if (s.options["correctMagStride"].toBool())
+            a.warnings << "诊断对照按 15 列筛选和求解，禁止下发";
+        else
+            a.warnings << "原版 get_mag 用 10 列筛选、15 列求解，待设备核实";
+    }
     for (int id : s.nodes) {
         Fit f;
         if (s.task == "acc" || s.task == "mag" || s.task == "repairAcc" || s.task == "repairMag") {

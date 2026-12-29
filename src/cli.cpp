@@ -1,5 +1,6 @@
 #include "core/Fixtures.h"
 #include "core/Legacy.h"
+#include "core/MagStride.h"
 #include "core/Report.h"
 #include "protocol/Protocol.h"
 #include <QCoreApplication>
@@ -11,8 +12,8 @@ int main(int argc, char** argv) {
     auto args = app.arguments();
     QTextStream out(stdout);
     try {
-        require(args.size() >= 3,
-                "vdtool example DIR | replay FILE DIR | compare DIR MATLAB_RESULTS");
+        require(args.size() >= 3, "vdtool example DIR | replay FILE DIR | mag-stride FILE NEW_DIR "
+                                  "| compare DIR MATLAB_RESULTS");
         auto action = args[1];
         QString path = args[2];
         if (action == "params") {
@@ -55,6 +56,9 @@ int main(int argc, char** argv) {
             auto a = analyze(s);
             report(args[3], s, a);
             out << summary(s, a);
+        } else if (action == "mag-stride" && args.size() == 4) {
+            const auto s = Session::load(path);
+            out << writeMagComparison(args[3], s, compareMagStride(s));
         } else if (action == "compare" && args.size() == 4) {
             bool ok = false;
             out << compare(path, args[3], ok);

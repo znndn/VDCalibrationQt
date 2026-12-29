@@ -53,7 +53,8 @@ QString summary(const Session& s, const Analysis& a) {
 void report(const QString& dir, const Session& s, const Analysis& analysis) {
     s.check();
     require(QDir().mkpath(dir), "无法创建报告目录");
-    QString prefix = QDir(dir).filePath(s.task);
+    const bool magLayout = s.task == "mag" && s.options["correctMagStride"].toBool();
+    QString prefix = QDir(dir).filePath(magLayout ? QStringLiteral("magLayout") : s.task);
     saveFile(prefix + ".txt", summary(s, analysis).toUtf8());
     saveFile(prefix + ".options.json", QJsonDocument(s.options).toJson());
     if (s.task == "gyroCombined") {

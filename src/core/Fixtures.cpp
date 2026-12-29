@@ -58,5 +58,9 @@ void interoperabilityExamples(const QString& path) {
     auto combined = joinGyro(segments, true, {.1736, .5192, .7645}, 7);
     combined.save(directory.filePath("gyroCombined.vdr"));
     report(path, combined, analyze(combined));
+    // Diagnostic counterpart of mag.vdr. No second recording or parameter plan.
+    auto layout = example("mag");
+    layout.options["correctMagStride"] = true;
+    report(path, layout, analyze(layout));
 }
 } // namespace vd

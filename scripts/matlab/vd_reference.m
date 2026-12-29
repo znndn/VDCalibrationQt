@@ -34,7 +34,7 @@ for file=dir(fullfile(p,'*.trace.csv'))'
             export_matrix(sprintf('angle_%d',meta(k)),'result',q);
         end
     end
-    if ismember(name,{'acc','mag','repairMag','gyr8000','gyr24000','gyr36000','static','repairGyr'})
+    if ismember(name,{'acc','mag','magLayout','repairMag','gyr8000','gyr24000','gyr36000','static','repairGyr'})
         original_select(p,name)
     end
 end
@@ -139,6 +139,16 @@ VDWap=struct('frequency',meta(1));count_num0=0;acc_data=[];acc_num=[];
 mag_data=[];GetDataInit=[];mag_sign=0;endtime=35;choose_mode=3;
 if width==10,choose_mode=5;end
 trace=readmatrix(fullfile(p,[name '.trace.csv']));
+if strcmp(name,'magLayout')
+    % Diagnostic control only. Repack each 15-column node into 10 columns
+    % for the unchanged get_mag callback. Fit inputs still use raw MAG xyz.
+    assert(width==15)
+    if isfile(fullfile(p,'mag.trace.csv'))
+        assert(isequal(trace,readmatrix(fullfile(p,'mag.trace.csv'))))
+    end
+    trace=trace(:,[1:3 3+getDataIndex(0:numel(ids)-1,width,1:10)]);
+    width=10;
+end
 idx=[find([true;diff(trace(:,1))~=0]);size(trace,1)+1];
 mask=zeros(size(trace,1),1);
 for i=1:numel(idx)-1
