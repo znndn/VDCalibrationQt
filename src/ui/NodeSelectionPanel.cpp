@@ -16,7 +16,7 @@ NodeSelectionPanel::NodeSelectionPanel(QWidget* parent)
                      listPal.color(QPalette::Active, QPalette::HighlightedText));
     ui->chooseNodeListWidget->setPalette(listPal);
 
-    ui->axes1Placeholder->setPlaceholderText(QStringLiteral("节点拓扑图占位区 (axes1)\n暂不绘制"));
+    ui->axes1Placeholder->setPlaceholderText(QStringLiteral("等待节点数据"));
     setSuitType(vd::SuitType::VDSuitFull);
 
     connect(ui->chooseAllButton, &QPushButton::clicked, this, [this]() {

@@ -1,0 +1,44 @@
+#include "core/Report.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QTextStream>
+using namespace vd;
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    auto args = app.arguments();
+    QTextStream out(stdout);
+    try {
+        require(args.size() >= 3,
+                "vdtool example DIR | replay FILE DIR | compare DIR MATLAB_RESULTS");
+        auto action = args[1];
+        QString path = args[2];
+        if (action == "fixture") {
+            require(QDir().mkpath(path), "不能创建测试目录");
+            QString file = QDir(path).filePath("acc.vdr");
+            if (!QFile::exists(file))
+                example().save(file);
+        } else if (action == "example") {
+            for (QString task :
+                 {"acc", "mag", "repairMag", "gyr8000", "gyr24000", "gyr36000", "static"}) {
+                auto s = example(task);
+                auto a = analyze(s);
+                report(path, s, a);
+                out << summary(s, a) << "\n";
+                s.save(QDir(path).filePath(task + ".vdr"));
+            }
+        } else if (action == "replay" && args.size() == 4) {
+            auto s = Session::load(path);
+            auto a = analyze(s);
+            report(args[3], s, a);
+            out << summary(s, a);
+        } else if (action == "compare" && args.size() == 4) {
+            bool ok = false;
+            out << compare(path, args[3], ok);
+            return ok ? 0 : 2;
+        } else
+            throw std::runtime_error("无效操作");
+    } catch (std::exception& e) {
+        QTextStream(stderr) << e.what() << "\n";
+        return 1;
+    }
+}

@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QDir>
+#include <QFontDatabase>
 #include <QPixmap>
 #include <QStringList>
 #include <QTimer>
@@ -46,6 +47,12 @@ bool dumpPreviews(MainWindow& window, const QString& outDirPath) {
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
+#ifdef Q_OS_WIN
+    if (app.platformName()=="offscreen") {
+        const int id=QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/msyh.ttc");
+        if(id>=0)app.setFont(QFont(QFontDatabase::applicationFontFamilies(id).value(0),9));
+    }
+#endif
     app.setStyle(QStringLiteral("Fusion"));
     app.setApplicationName(QStringLiteral("VDCalibrationQt"));
     app.setOrganizationName(QStringLiteral("VirDyn"));
@@ -53,6 +60,9 @@ int main(int argc, char* argv[]) {
     MainWindow window;
     const QStringList args = app.arguments();
 
+    if(args.value(1)=="--replay-test" && args.size()==4){
+        window.resize(1440,850);window.show();return window.replayTest(args[2],args[3])?0:2;
+    }
     const int previewIdx = args.indexOf(QStringLiteral("--dump-previews"));
     if (previewIdx >= 0 && previewIdx + 1 < args.size()) {
         window.resize(1440, 820);

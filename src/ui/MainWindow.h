@@ -5,6 +5,7 @@
 #include "core/UiTypes.h"
 
 class QAction;
+class Workbench;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -20,13 +21,16 @@ public:
     ~MainWindow() override;
 
     void setViewState(vd::ViewState state);
+    bool replayTest(const QString& path,const QString& dir);
     void setPrivilegeLevel(vd::PrivilegeLevel level);
     void setCalibrationCanvasVisible(bool visible);
 
 private:
+    friend class Workbench;
+    Workbench* bench=nullptr;
     void setupPreviewMenu();
     void appendTipLog(const QString& message);
-    void appendPlaceholderAction(const QString& actionName);
+    void handleAction(const QString& actionName);
 
     Ui::MainWindow* ui = nullptr;
     vd::ViewState m_viewState = vd::ViewState::Disconnected;

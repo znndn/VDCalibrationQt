@@ -213,6 +213,25 @@ Session example(QString task, int batchSize) {
                          0,
                          0,
                          0};
+                if (task == "mag" || task == "repairMag") {
+                    double t = row * .037;
+                    m[6] = .43 * std::cos(t) * std::sin(.31 * t) + .03;
+                    m[7] = .46 * std::sin(t) * std::sin(.31 * t) - .01;
+                    m[8] = .41 * std::cos(.31 * t) + .02;
+                }
+                if (task.startsWith("gyr") && row > 201) {
+                    double speed = task == "gyr8000"    ? .173719050009929
+                                   : task == "gyr24000" ? .519224461179166
+                                                        : .764623027171845;
+                    m[3] += speed * (1.02 * x + .009 * y);
+                    m[4] += speed * (.009 * x + .98 * y + .013 * z);
+                    m[5] += speed * (.013 * y + 1.015 * z);
+                }
+                if (task.startsWith("repair")) {
+                    s.width = 10;
+                    s.mode = "after";
+                    std::fill(m.begin() + 10, m.end(), 0);
+                }
                 r.samples.push_back(m);
             }
             b.rows.push_back(std::move(r));
