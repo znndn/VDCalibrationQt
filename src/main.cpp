@@ -58,10 +58,23 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName(QStringLiteral("VirDyn"));
 
     MainWindow window;
-    const QStringList args = app.arguments();
+    QStringList args = app.arguments();
+    if (args.removeAll(QStringLiteral("--require-offline"))) {
+#ifndef VD_OFFLINE_ONLY
+        return 3;
+#else
+        const auto* ports = window.findChild<QWidget*>(QStringLiteral("serialConnectBox"));
+        if (!ports || ports->isEnabled())
+            return 3;
+#endif
+    }
 
-    if(args.value(1)=="--replay-test" && args.size()==4){
-        window.resize(1440,850);window.show();return window.replayTest(args[2],args[3])?0:2;
+    if (args.value(1) == "--replay-test") {
+        if (args.size() != 4)
+            return 2;
+        window.resize(1440, 850);
+        window.show();
+        return window.replayTest(args[2], args[3]) ? 0 : 2;
     }
     const int previewIdx = args.indexOf(QStringLiteral("--dump-previews"));
     if (previewIdx >= 0 && previewIdx + 1 < args.size()) {

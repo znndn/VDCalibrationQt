@@ -31,9 +31,11 @@ int main(int argc, char** argv) {
         } else if (action == "convert" && args.size() == 7) {
             importRecording(readMat(path), SuitType(args[3].toInt()), args[4].toDouble(), args[5])
                 .save(args[6]);
+#ifndef VD_OFFLINE_ONLY
         } else if (action == "decode") {
             auto p = Profile::local();
             out << verifyDecode(Session::load(path), &p) << "\n";
+#endif
         } else if (action == "fixture") {
             require(QDir().mkpath(path), "不能创建测试目录");
             for (QString task : {"acc", "mag", "repairMag"}) {

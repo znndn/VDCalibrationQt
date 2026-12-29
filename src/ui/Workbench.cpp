@@ -38,7 +38,9 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
     });
     menu->addAction("恢复备份预览…", this, [this] { showPlan("恢复"); });
     menu->addAction("联合求解已载入的 GYR 分段", this, [this] { finishGyro(); });
+#ifndef VD_OFFLINE_ONLY
     menu->addAction("保存本次电机速度…", this, [this] { motorParams(true); });
+#endif
     auto open = menu->addAction("打开记录…", QKeySequence::Open, this, [this] {
         auto file = QFileDialog::getOpenFileName(&window, "打开离线记录", {}, "会话 (*.vdr)");
         if (!file.isEmpty())
@@ -948,6 +950,12 @@ void Workbench::modeAction(const QString& name) {
     }
     if (busy)
         return;
+#ifdef VD_OFFLINE_ONLY
+    if (name == "搜索串口" || name == "连接设备" || name == "读取电机参数") {
+        log("离线试用版不访问串口和本机电机库");
+        return;
+    }
+#endif
     if (name == "搜索串口") {
         require(source == Source::None || source == Source::Preview, "当前会话不能搜索串口");
         auto* combo = widget<QComboBox>("comMenu");

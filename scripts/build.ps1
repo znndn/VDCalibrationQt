@@ -4,6 +4,7 @@ param(
     [switch]$ConfigureOnly,
     [switch]$Reconfigure,
     [switch]$SmokeTest,
+    [switch]$OfflineOnly,
     [switch]$Deploy
 )
 
@@ -11,7 +12,8 @@ $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $preset = $Config.ToLowerInvariant()
-$buildDir = Join-Path $projectRoot "build\$preset"
+$outputName = if ($OfflineOnly) { "offline-$preset" } else { $preset }
+$buildDir = Join-Path $projectRoot "build\$outputName"
 $vcvars = if ($env:VD_VCVARS) { $env:VD_VCVARS } else { "C:\BuildTools\VS2022\VC\Auxiliary\Build\vcvars64.bat" }
 $qtRoot = if ($env:VD_QT_ROOT) { $env:VD_QT_ROOT } else { "C:\Qt\6.9.3\msvc2022_64" }
 $qtBin = Join-Path $qtRoot "bin"
@@ -24,10 +26,11 @@ $env:PATH = "$qtBin;$env:PATH"
 
 $cmds = @()
 if ($Reconfigure -or -not (Test-Path -LiteralPath (Join-Path $buildDir "CMakeCache.txt"))) {
-    $cmds += "cmake --preset $preset -DCMAKE_PREFIX_PATH=`"$qtRoot`""
+    $offlineFlag = if ($OfflineOnly) { 'ON' } else { 'OFF' }
+    $cmds += "cmake --preset $preset -B `"$buildDir`" -DVD_OFFLINE_ONLY=$offlineFlag -DCMAKE_PREFIX_PATH=`"$qtRoot`""
 }
 if (-not $ConfigureOnly) {
-    $cmds += "cmake --build --preset $preset"
+    $cmds += "cmake --build `"$buildDir`""
 }
 
 if ($cmds.Count -gt 0) {
@@ -46,9 +49,10 @@ if ($SmokeTest) {
     if (-not (Test-Path -LiteralPath $exe)) {
         throw "Executable not found: $exe"
     }
-    $env:QT_QPA_PLATFORM = "offscreen"
     Write-Host "[build.ps1] Running offscreen smoke test..."
-    $process = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
+    $smokeArgs = '-platform offscreen --smoke-test'
+    if ($OfflineOnly) { $smokeArgs += ' --require-offline' }
+    $process = Start-Process -FilePath $exe -ArgumentList $smokeArgs -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Smoke failed: $($process.ExitCode)" }
     Write-Host "[build.ps1] Smoke test PASSED."
 }
