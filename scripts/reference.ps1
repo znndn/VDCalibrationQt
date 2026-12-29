@@ -40,12 +40,12 @@ foreach ($file in $files) {
     [IO.File]::WriteAllText("$work\$file.m",$code,$utf8)
 }
 $sourceText=[IO.File]::ReadAllText("$Source\VDCalibrationTools.m",$utf8)
-function Get-OriginalBlock([string]$StartText,[string]$EndText) {
-    $i=$sourceText.IndexOf($StartText,[StringComparison]::Ordinal)
+function Get-OriginalBlock([string]$StartText,[string]$EndText,[string]$Text=$sourceText) {
+    $i=$Text.IndexOf($StartText,[StringComparison]::Ordinal)
     if ($i -lt 0) {throw "Reference start missing: $StartText"}
-    $j=$sourceText.IndexOf($EndText,$i+1,[StringComparison]::Ordinal)
+    $j=$Text.IndexOf($EndText,$i+1,[StringComparison]::Ordinal)
     if ($j -le $i) {throw "Reference end missing: $EndText"}
-    return $sourceText.Substring($i,$j-$i)
+    return $Text.Substring($i,$j-$i)
 }
 $math=Get-OriginalBlock 'Data=acc_data(:,Node_need(zz)*15+(1:3));' 'M{zz}=Data;'
 $math='if jiaozhun_mode==1'+"`n"+$math+(Get-OriginalBlock 'M{zz}=Data;' 'look_w=[look_w,abs(')
@@ -72,6 +72,32 @@ $magFix=Get-OriginalBlock 'data=mag_data(:,Node_need(ii)*10+(7:9));' 'cangood=1;
 $accFix=Get-OriginalBlock 'data=acc_data(:,Node_need(ii)*10+(1:3));' 'cangood=1;'
 $repair="function [b,Y,sd]=original_repair(D,mag)`nii=1;Node_need=0;`nif mag`nmag_data=[zeros(size(D,1),6) D];`n"+$magFix+"`nb=MO;Y=Mout{ii};`nelse`nacc_data=D;`n"+$accFix+"`nb=AO;Y=data_out;`nend`nsd=std_back;`nend"
 [IO.File]::WriteAllText("$work\original_repair.m",$repair,$utf8)
+# Keep the six-face detector's initialization, window and decision branches.
+# Replace the serial read loop with recorded batches; exclude plot and device calls.
+$callback=Get-OriginalBlock 'function ACCRepairButton_Callback(' 'data=acc_data(:,Node_need(ii)*10+(1:3));'
+$init=Get-OriginalBlock 'GetDataInit=[];' 'count_num0all = 100;' $callback
+$step=Get-OriginalBlock 'n=size(data_init,1);' 'GetDataInit(1:end-len,:)=[];' $callback
+$step=$step -replace '(?m)^[ \t]*(title\(|handles\.info_text\.String=|VDWap\.HubRing\(|drawnow;).*$', ''
+if($step -match 'VDWap\.|\b(figure|fopen|save|plot)\b'){throw 'Unexpected I/O in repair selector'}
+$selector=@"
+function mask=original_repair_select(trace,idx,Node_need)
+$init
+count_num0all = 100;
+h_acc=[];stop_sign=0;acc_data=[];
+mask=zeros(size(trace,1),1);
+for batch=1:numel(idx)-1
+    rows=idx(batch):idx(batch+1)-1;
+    data_init=zeros(numel(rows),(max(Node_need)+1)*10+1);
+    data_init(:,getDataIndex(Node_need,10,1:10))=trace(rows,4:end);
+    previous=size(acc_data,1);
+    $step
+    GetDataInit(1:end-len,:)=[];
+    mask(rows)=size(acc_data,1)>previous;
+    if stop_sign,break,end
+end
+end
+"@
+[IO.File]::WriteAllText("$work\original_repair_select.m",$selector,$utf8)
 $mag=Get-OriginalBlock 'function get_mag(' 'function FirstCalibration_Callback('
 $mag=$mag -replace 't=toc;','global vd_time; t=vd_time;' -replace 'VDWap.HubRing\(\d\);','' -replace 'stop_data_button_Callback\(.*?\);',''
 $mag=$mag -replace 'handles.info_text.String=','vd_hint=' -replace 'set\(h_mag,.*',''

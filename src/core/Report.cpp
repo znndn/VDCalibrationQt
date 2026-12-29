@@ -131,10 +131,22 @@ void report(const QString& dir, const Session& s, const Analysis& analysis) {
 QString compare(const QString& dir, const QString& ref, bool& ok) {
     QString result;
     QTextStream out(&result);
-    ok = true;
+    ok = false;
+    bool passed = true;
     auto names = QDir(ref).entryList({"*.csv"}, QDir::Files);
     names.removeAll("version.csv");
     require(!names.empty(), "找不到 MATLAB 参考输出");
+    // A partial MATLAB export must not pass by silently shrinking the test set.
+    auto required =
+        QDir(dir).entryList({"*.params.csv", "*.corrected.csv", "*.wire.csv", "*.rows.csv",
+                             "*.result.csv", "*.input.csv", "*.mask.csv", "acc_*.iterations.csv",
+                             "mag_*.iterations.csv", "magLayout_*.iterations.csv"},
+                            QDir::Files);
+    // Manual motion tasks do not have a MATLAB selector. The pre-compensated
+    // motor input is provided to getMotorSpeed, not independently generated.
+    for (auto& name : required)
+        if (name != "angle.mask.csv" && name != "motor.mask.csv" && name != "motor.input.csv")
+            require(names.contains(name), "缺少 MATLAB 对照文件 " + name);
     for (auto name : names) {
         QFile a(QDir(dir).filePath(name)), b(QDir(ref).filePath(name));
         require(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly), "缺少比较文件 " + name);
@@ -165,11 +177,12 @@ QString compare(const QString& dir, const QString& ref, bool& ok) {
         }
         require(a.atEnd() && b.atEnd() && count > 0, name + " 行数不一致");
         if (!fail.isEmpty())
-            ok = false;
+            passed = false;
         out << name << " n=" << count << " max=" << maxerr << " @(" << worstRow << "," << worstCol
             << ") rmse=" << std::sqrt(sum / count) << (fail.isEmpty() ? " PASS" : " FAIL") << fail
             << "\n";
     }
+    ok = passed;
     return result;
 }
 } // namespace vd

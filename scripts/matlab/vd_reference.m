@@ -34,8 +34,42 @@ for file=dir(fullfile(p,'*.trace.csv'))'
             export_matrix(sprintf('angle_%d',meta(k)),'result',q);
         end
     end
-    if ismember(name,{'acc','mag','magLayout','repairMag','gyr8000','gyr24000','gyr36000','static','repairGyr'})
-        original_select(p,name)
+    if ismember(name,{'acc','repairAcc','mag','magLayout','repairMag','gyr8000','gyr24000','gyr36000','static','repairGyr','gyroCombined'})
+        meta=readmatrix(fullfile(p,[name '.meta.csv']));
+        trace=readmatrix(fullfile(p,file.name));
+        if strcmp(name,'gyroCombined')
+            parts=readmatrix(fullfile(p,'gyroCombined.parts.csv'));
+            tasks={'gyr8000','gyr24000','gyr36000','static'};
+            mask=zeros(size(trace,1),1);
+            first=0;
+            for j=1:size(parts,1)
+                last=first+parts(j,2);
+                rows=trace(:,1)>first & trace(:,1)<=last;
+                assert(any(rows))
+                mask(rows)=original_select(p,tasks{parts(j,1)},meta,trace(rows,:));
+                first=last;
+            end
+        else
+            mask=original_select(p,name,meta,trace);
+        end
+        export_matrix(name,'mask',mask)
+        % Reconstruct the solver inputs from the trace and original callback
+        % decisions. The C++ .input.csv files are comparison targets only.
+        fitRows=logical(mask);
+        if strcmp(name,'gyroCombined') && any(parts(:,1)~=4)
+            fitRows=fitRows & trace(:,1)<=sum(parts(parts(:,1)~=4,2));
+        end
+        if contains(name,'mag','IgnoreCase',true)
+            axes=7:9;
+        elseif contains(name,'acc','IgnoreCase',true)
+            axes=1:3;
+        else
+            axes=4:6;
+        end
+        for k=3:numel(meta)
+            cols=3+(k-3)*meta(2)+axes;
+            export_matrix(sprintf('%s_%d',name,meta(k)),'input',trace(fitRows,cols))
+        end
     end
 end
 for file=dir(fullfile(p,'*.pack.csv'))'
@@ -65,8 +99,9 @@ cases=dir(fullfile(p,'*.input.csv'));
 assert(~isempty(cases)||~isempty(dir(fullfile('results','*.result.csv'))),'No input matrices')
 for i=1:numel(cases)
     name=erase(cases(i).name,'.input.csv');
-    D=readmatrix(fullfile(p,cases(i).name));
     if strcmp(name,'motor')
+        % The motor trace is already compensated with the recorder's old GYR.
+        D=readmatrix(fullfile(p,cases(i).name));
         meta=readmatrix(fullfile(p,'motor.meta.csv'));
         circles=readmatrix(fullfile(p,'motor.turns.csv'));
         [s,r,e]=getMotorSpeed(D(:,1:3),D(:,4:5),circles);
@@ -84,7 +119,10 @@ for i=1:numel(cases)
                 fprintf('5 turns scale=%.8g speed=%.17g ratio=%.17g error=%.17g\n',scale,s5,r5,e5);
             end
         end
-    elseif startsWith(name,'repairMag') || startsWith(name,'repairAcc')
+        continue
+    end
+    D=readmatrix(fullfile('results',cases(i).name));
+    if startsWith(name,'repairMag') || startsWith(name,'repairAcc')
         [b,Y,sd]=original_repair(D,startsWith(name,'repairMag'));
         assert(sd<=.2)
         export_matrix(name,'params',[b' 1 1 1 0 0 0 1]);
@@ -103,7 +141,7 @@ for i=1:numel(cases)
         parts=readmatrix(fullfile(p,'gyroCombined.parts.csv'));
         meta=readmatrix(fullfile(p,'gyroCombined.meta.csv'));
         trace=readmatrix(fullfile(p,'gyroCombined.trace.csv'));
-        mask=logical(readmatrix(fullfile(p,'gyroCombined.mask.csv')));
+        mask=logical(readmatrix(fullfile('results','gyroCombined.mask.csv')));
         c=3+(find(meta(3:end)==id)-1)*meta(2);
         args=cell(1,4);time=[];first=0;signal=zeros(1,5);
         for j=1:size(parts,1)
@@ -127,7 +165,7 @@ for i=1:numel(cases)
         seg=find(strcmp(speed{1},{'gyr8000','gyr24000','gyr36000','static'}));
         meta=readmatrix(fullfile(p,[speed{1} '.meta.csv']));
         trace=readmatrix(fullfile(p,[speed{1} '.trace.csv']));
-        mask=logical(readmatrix(fullfile(p,[speed{1} '.mask.csv'])));
+        mask=logical(readmatrix(fullfile('results',[speed{1} '.mask.csv'])));
         c=3+(find(meta(3:end)==str2double(speed{2}))-1)*meta(2);
         time=trace(mask,c+(10:11));time=time-time(1,:);
         args=cell(1,4);args{seg}=D;
@@ -138,7 +176,7 @@ for i=1:numel(cases)
 end
 end
 
-function original_select(p,name)
+function mask=original_select(p,name,meta,trace)
 global VDWap data_init count_num0 acc_data acc_num mag_data GetDataInit
 global mag_sign endtime choose_mode vd_time
 global stop_sign Zerobias_Cor gyr_data_static gyr_data_8000 gyr_data_24000 gyr_data_36000 h_gyr
@@ -146,12 +184,10 @@ stop_sign=0;Zerobias_Cor=strcmp(name,'repairGyr');h_gyr=[];
 gyr_data_static=[];gyr_data_8000=[];gyr_data_24000=[];gyr_data_36000=[];
 ui.show_edit.String="";
 ui.motorSpeed_popupmenu.Value=find(strcmp(name,{'gyr8000','gyr24000','gyr36000'}));
-meta=readmatrix(fullfile(p,[name '.meta.csv']));
 ids=meta(3:end);width=meta(2);
 VDWap=struct('frequency',meta(1));count_num0=0;acc_data=[];acc_num=[];
 mag_data=[];GetDataInit=[];mag_sign=0;endtime=35;choose_mode=3;
 if width==10,choose_mode=5;end
-trace=readmatrix(fullfile(p,[name '.trace.csv']));
 if strcmp(name,'magLayout')
     % Diagnostic control only. Repack each 15-column node into 10 columns
     % for the unchanged get_mag callback. Fit inputs still use raw MAG xyz.
@@ -163,6 +199,11 @@ if strcmp(name,'magLayout')
     width=10;
 end
 idx=[find([true;diff(trace(:,1))~=0]);size(trace,1)+1];
+if strcmp(name,'repairAcc')
+    assert(width==10)
+    mask=original_repair_select(trace,idx,ids);
+    return
+end
 mask=zeros(size(trace,1),1);
 for i=1:numel(idx)-1
     rows=idx(i):idx(i+1)-1;
@@ -191,7 +232,6 @@ for i=1:numel(idx)-1
         if vd_time>endtime,break,end
     end
 end
-export_matrix(name,'mask',mask)
 end
 
 function export_matrix(name,kind,M)
