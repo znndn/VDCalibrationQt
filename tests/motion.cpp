@@ -51,7 +51,19 @@ static void verifyMetadata(GyroSegments& inputs, Session joined) {
 }
 static void verifyMotorEligibility() {
     auto ten = motorExample(10);
-    require(!analyze(ten).motorSpeedEligible, "synthetic speed saved");
+    auto synthetic = analyze(ten);
+    require(!synthetic.motorSpeedEligible, "synthetic speed saved");
+    const auto& metrics = synthetic.metrics[1];
+    require(metrics.cols() == 6 && std::abs(metrics(0) - .01 / .00998) < 1e-10 &&
+                std::abs(metrics(1) - 3600.) < 1e-7 && metrics(2) == 102 && metrics(3) == 6101 &&
+                std::abs(metrics(4) - std::numbers::pi / 3) < 1e-10 && metrics(5) == 0.,
+            "motor display statistics or one-based motion boundaries");
+    auto malformed = ten;
+    malformed.options["oldG"] = QJsonArray{1, 2, 3};
+    reject([&] { analyze(malformed); }, "short oldG");
+    malformed = ten;
+    malformed.options["circles"] = 10.5;
+    reject([&] { analyze(malformed); }, "fractional turns");
     ten.options.remove("synthetic"); // Model a complete recording, no hardware or file access.
     require(analyze(ten).motorSpeedEligible, "valid ten turns rejected");
     ten.options["circles"] = 5;

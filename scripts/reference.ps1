@@ -164,6 +164,37 @@ end
 end
 "@
 [IO.File]::WriteAllText("$work\original_diagnose.m",$detect,$utf8)
+# Recover old-GYR compensation and plotting statistics without reading a device.
+$motorStop=Get-OriginalBlock 'function MotorStopButton_Callback(' 'function MotorIDEdit_Callback('
+$apply=Get-OriginalBlock 'if CalibrationStatus==1' 'VDWap.Close();' $motorStop
+$stats=Get-OriginalBlock 'n=size(GyrList,1);' 'figure;' $motorStop
+if (($apply+$stats) -match 'VDWap\.|\b(figure|fopen|save|plot|handles|system|serialport)\b'){
+    throw 'Unexpected I/O in motor callback'
+}
+$inputMotor=@"
+function [D,av,sd]=original_motor_input(raw,old)
+GyrList=raw(:,4:6);
+CalibrationStatus=numel(old)==9;
+CalibrationParam=[zeros(1,9) reshape(old,1,[])];
+$apply
+$stats
+D=[GyrList raw(:,10:11)];
+av=gyrL_mo_mean; sd=gyrL_mo_std;
+end
+"@
+[IO.File]::WriteAllText("$work\original_motor_input.m",$inputMotor,$utf8)
+$motor=[IO.File]::ReadAllText("$work\getMotorSpeed.m",$utf8)
+$diagnostic=$motor.Replace('[Speed, RateGYR, err]=getMotorSpeed(', '[Speed, RateGYR, err,time_rate,ErrGYR,start_num,end_num]=original_motor(')
+if($diagnostic -eq $motor){throw 'Motor reference signature changed'}
+[IO.File]::WriteAllText("$work\original_motor.m",$diagnostic,$utf8)
+# Expose the existing iteration variables in isolated copies of the two GYR solvers.
+foreach($name in @('GYRCalibrationFunction','GYRCalibrationFunctionWithSpeed')){
+    $text=[IO.File]::ReadAllText("$work\$name.m",$utf8)
+    $detail=$text.Replace("[time_rate,w,b,str]=$name(", "[time_rate,w,b,str,ww,bb]=original_$name(")
+    if($detail -eq $text){throw "GYR reference signature changed: $name"}
+    $detail=$detail -replace '(?m)^w=eye\(3\);','ww={};bb={};w=eye(3);'
+    [IO.File]::WriteAllText("$work\original_$name.m",$detail,$utf8)
+}
 $mag=Get-OriginalBlock 'function get_mag(' 'function FirstCalibration_Callback('
 $mag=$mag -replace 't=toc;','global vd_time; t=vd_time;' -replace 'VDWap.HubRing\(\d\);','' -replace 'stop_data_button_Callback\(.*?\);',''
 $mag=$mag -replace 'handles.info_text.String=','vd_hint=' -replace 'set\(h_mag,.*',''

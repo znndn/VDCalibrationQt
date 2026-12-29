@@ -2,11 +2,55 @@
 #include "algo/Motion.h"
 #include "core/Legacy.h"
 #include "core/Report.h"
+#include <Eigen/Cholesky>
 #include <QDir>
 #include <QJsonArray>
 #include <numbers>
 
 namespace vd {
+// Exercise every nonempty subset of the three speeds and rest, with nonzero
+// independent clock origins, unequal sample counts and off-axis perturbations.
+static void gyroGrid(const QDir& directory) {
+    std::array<Matrix, 4> segments;
+    Matrix input(0, 6);
+    const std::array<double, 3> measured{.1736, .5192, .7645};
+    for (int k = 0; k < 4; ++k) {
+        int n = 85 + 11 * k;
+        auto& m = segments[k];
+        m.resize(n, 5);
+        for (int i = 0; i < n; ++i) {
+            const double z = 1 - (2. * i + 1) / n, rad = std::sqrt(1 - z * z),
+                         phi = i * 2.399963229728653;
+            double x = rad * std::cos(phi), y = rad * std::sin(phi);
+            const double v = k == 3 ? 0. : measured[k];
+            m.row(i) << .001 + v * (1.02 * x + .011 * y) + .00009 * std::sin(5 * phi),
+                -.003 + v * (.008 * x + .98 * y + .013 * z) + .00007 * std::cos(3 * phi),
+                .002 + v * (.017 * y + 1.015 * z) + .00005 * std::sin(7 * phi),
+                (5 - k) * 7. + .01 * i + .00004 * std::sin(phi), 3.25 * k + .009997 * i;
+        }
+        input.conservativeResize(input.rows() + n, 6);
+        input.bottomRows(n).col(0).setConstant(k + 1);
+        input.bottomRows(n).rightCols(5) = m;
+    }
+    saveFile(directory.filePath("gyro-grid.source.csv"), csv(input));
+    Matrix expected(60, 18);
+    int row = 0;
+    for (int mask = 1; mask < 16; ++mask)
+        for (int time = 0; time < 2; ++time)
+            for (int custom = 0; custom < 2; ++custom) {
+                GyroData d;
+                for (int k = 0; k < 4; ++k)
+                    if (mask & (1 << k))
+                        d.segments[k] = segments[k];
+                d.time = time;
+                if (custom)
+                    d.measured = measured;
+                auto f = gyro(d);
+                expected.row(row++) << mask, time, custom, f.rate, f.bias.transpose(), f.w.row(0),
+                    f.w.row(1), f.w.row(2), f.rmse(false), f.rmse(true);
+            }
+    saveFile(directory.filePath("gyro-grid.result.csv"), csv(expected));
+}
 Session motorExample(int turns, double scale) {
     require(turns == 5 || turns == 10, "电机示例仅支持 5 或 10 圈");
     Session s;
@@ -36,6 +80,7 @@ Session motorExample(int turns, double scale) {
 // 构造确定性的非连续节点、负值、保留字及逐手指时间。只在内存组帧。
 void interoperabilityExamples(const QString& path) {
     QDir directory(path);
+    gyroGrid(directory);
     for (auto model :
          {SuitType::VDSuit, SuitType::VDSuitFull, SuitType::mHandPro, SuitType::DreamsCapX1}) {
         auto ids = model == SuitType::mHandPro ? QList<int>{0, 1} : QList<int>{1, 5, 8};
@@ -91,6 +136,19 @@ void interoperabilityExamples(const QString& path) {
     layout.options["correctMagStride"] = true;
     report(path, layout, analyze(layout));
     auto spin = motorExample(10);
+    // Generate raw measurements whose old (nonidentity) calibration recovers the
+    // known ten-turn motion. Both tools must apply the stored coefficients first.
+    Nine old{.0012, -.0023, .0056, 1.012, .983, 1.034, .009, -.021, .015};
+    QJsonArray oldG;
+    for (double value : old)
+        oldG.append(value);
+    spin.options["oldG"] = oldG;
+    const auto factor = symmetric(old).ldlt();
+    for (auto& b : spin.batches) {
+        auto& v = b.rows.front().samples.front();
+        Vec raw = factor.solve(Vec(v[3] - old[0], v[4] - old[1], v[5] - old[2]));
+        std::copy_n(raw.data(), 3, v.begin() + 3);
+    }
     report(path, spin, analyze(spin));
     spin.save(directory.filePath("motor.vdr"));
     auto angle = example();

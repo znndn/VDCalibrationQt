@@ -152,14 +152,10 @@ QString compare(const QString& dir, const QString& ref, bool& ok) {
     // A partial MATLAB export must not pass by silently shrinking the test set.
     auto required = QDir(dir).entryList({"*.params.csv", "*.corrected.csv", "*.wire.csv",
                                          "*.rows.csv", "*.result.csv", "*.input.csv", "*.mask.csv",
-                                         "*.grade.csv", "*.metrics.csv", "acc_*.iterations.csv",
-                                         "mag_*.iterations.csv", "magLayout_*.iterations.csv"},
+                                         "*.grade.csv", "*.metrics.csv", "*.iterations.csv"},
                                         QDir::Files);
-    // Manual motion tasks do not have a MATLAB selector. The pre-compensated
-    // motor input is provided to getMotorSpeed, not independently generated.
     for (auto& name : required)
-        if (name != "angle.mask.csv" && name != "motor.mask.csv" && name != "motor.input.csv")
-            require(names.contains(name), "缺少 MATLAB 对照文件 " + name);
+        require(names.contains(name), "缺少 MATLAB 对照文件 " + name);
     for (auto name : names) {
         QFile a(QDir(dir).filePath(name)), b(QDir(ref).filePath(name));
         require(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly), "缺少比较文件 " + name);

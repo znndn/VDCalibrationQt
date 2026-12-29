@@ -14,10 +14,10 @@ static Vec angles(const Quat& q) {
            (180 / std::numbers::pi);
 }
 Vec angleError(const Matrix& q) {
-    require(q.cols() == 4 && q.rows() > 20, "至少需要 21 帧四元数");
+    require(q.cols() == 4 && q.rows() > 20 && q.allFinite(), "至少需要 21 帧有限四元数");
     auto read = [&](Eigen::Index i) {
         Quat v(q(i, 0), q(i, 1), q(i, 2), q(i, 3));
-        require(v.norm() > 1e-10, "无效四元数");
+        require(std::isfinite(v.norm()) && v.norm() > 1e-10, "无效四元数");
         return v.normalized();
     };
     // MATLAB 行 10 和 end-10。标量在前，终点左乘起点的逆。
@@ -84,7 +84,27 @@ MotorResult motor(const Matrix& d, int circles) {
     int center = (m.start + m.end) / 2, span = (m.end - m.start) / 4;
     m.speed = norms.segment(center - span, 2 * span + 1).mean() * m.ratio;
     m.error = integrate(m.ratio, false);
+    require(std::isfinite(m.speed) && m.speed > 0 && std::isfinite(m.error),
+            "转动区间或电机速度异常");
     return m;
+}
+static Matrix motorMetrics(const Matrix& d, const MotorResult& r) {
+    // The original plot uses 0.03 rad/s; getMotorSpeed integrates above 0.02.
+    int count = 0;
+    double mean = 0, m2 = 0;
+    for (int i = 0; i < d.rows(); ++i) {
+        double v = d.row(i).head(3).norm();
+        if (v > .03) {
+            double delta = v - mean;
+            mean += delta / ++count;
+            m2 += delta * (v - mean);
+        }
+    }
+    Matrix metrics(1, count ? 6 : 4);
+    metrics.leftCols(4) << r.rate, r.angle, r.start + 1, r.end + 1;
+    if (count)
+        metrics.rightCols(2) << mean, count > 1 ? std::sqrt(m2 / (count - 1)) : 0.;
+    return metrics;
 }
 Analysis analyzeMotion(const Session& s) {
     Analysis a;
@@ -104,6 +124,7 @@ Analysis analyzeMotion(const Session& s) {
         } else {
             Matrix d = samples(s, a.selection, id, 3);
             auto old = s.options["oldG"].toArray();
+            require(!s.options.contains("oldG") || old.size() == 9, "原 GYR 参数必须有九项");
             if (old.size() == 9) {
                 Nine c;
                 for (int j = 0; j < 9; ++j) {
@@ -116,11 +137,23 @@ Analysis analyzeMotion(const Session& s) {
             d.conservativeResize(d.rows(), 5);
             d.rightCols(2) = samples(s, a.selection, id, 9, 2);
             int circles = s.options["circles"].toInt(10);
+            require(!s.options.contains("circles") || s.options["circles"].toInt(-1) > 0,
+                    "圈数必须是正整数");
             auto r = motor(d, circles);
             Matrix v(1, 3);
             v << r.speed, r.ratio, r.error;
             a.extra[id] = v;
             a.motorInput = d;
+            auto& metrics = a.metrics[id];
+            metrics = motorMetrics(d, r);
+            if (metrics.cols() == 6)
+                a.warnings
+                    << QString(
+                           "转动区间第 %1–%2 行，超过 0.03 rad/s 的模长均值 %3，标准差 %4 rad/s")
+                           .arg(r.start + 1)
+                           .arg(r.end + 1)
+                           .arg(metrics(4), 0, 'g', 10)
+                           .arg(metrics(5), 0, 'g', 8);
             a.warnings << QString("电机 %1   %2 档   %3 圈    速度 %4 rad/s    比例 %5    误差 %6° "
                                   "   时间比例 %7    积分 %8°")
                               .arg(s.options["motorId"].toInt(-1))
@@ -138,6 +171,7 @@ Analysis analyzeMotion(const Session& s) {
                 a.warnings << "积分与设定相差超过半圈，禁止纳入电机参数";
             const int speed = s.options["speed"].toInt();
             a.motorSpeedEligible = replayComplete(s, a.selection) && old.size() == 9 && angleOk &&
+                                   metrics.cols() == 6 && !s.options["estimated"].toBool() &&
                                    !s.options["synthetic"].toBool() &&
                                    s.options["motorId"].toInt(-1) >= 0 &&
                                    (speed == 8000 || speed == 24000 || speed == 36000) &&

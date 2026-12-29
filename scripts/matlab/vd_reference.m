@@ -40,6 +40,7 @@ for file=dir(fullfile(p,'*.trace.csv'))'
     if strcmp(name,'angle')
         meta=readmatrix(fullfile(p,'angle.meta.csv'));
         data=readmatrix(fullfile(p,'angle.trace.csv'));
+        export_matrix(name,'mask',ones(size(data,1),1))
         for k=3:numel(meta)
             cols=3+(k-3)*15+(12:15);
             q=GYRCalibrationError(data(10,cols),data(end-10,cols));
@@ -102,6 +103,10 @@ for file=dir(fullfile(p,'*.pack.csv'))'
     stream=[stream;v.CalibrationTimeOrder(id,raw(:,29))];
     export_matrix(name,'wire',stream)
 end
+if isfile(fullfile(p,'gyro-grid.source.csv'))
+    grid=readmatrix(fullfile(p,'gyro-grid.source.csv'));
+    export_matrix('gyro-grid','result',gyro_grid(grid))
+end
 if isfile(fullfile(p,'chunks.mat'))
     [data,meta]=loadSaveAllData(fullfile(p,'chunks.mat'));
     assert(meta.MatNumber>1)
@@ -113,13 +118,21 @@ assert(~isempty(cases)||~isempty(dir(fullfile('results','*.result.csv')))||...
 for i=1:numel(cases)
     name=erase(cases(i).name,'.input.csv');
     if strcmp(name,'motor')
-        % The motor trace is already compensated with the recorder's old GYR.
-        D=readmatrix(fullfile(p,cases(i).name));
         meta=readmatrix(fullfile(p,'motor.meta.csv'));
-        circles=readmatrix(fullfile(p,'motor.turns.csv'));
-        [s,r,e]=getMotorSpeed(D(:,1:3),D(:,4:5),circles);
-        export_matrix(sprintf('motor_%d',meta(3)),'result',[s r e])
+        trace=readmatrix(fullfile(p,'motor.trace.csv'));
         options=jsondecode(fileread(fullfile(p,'motor.options.json')));
+        old=[];circles=10;
+        if isfield(options,'oldG'),old=options.oldG;end
+        if isfield(options,'circles'),circles=options.circles;end
+        [D,av,sd]=original_motor_input(trace(:,4:18),old);
+        export_matrix(name,'input',D)
+        export_matrix(name,'mask',ones(size(D,1),1))
+        [s,r,e,rate,err,first,last]=original_motor(D(:,1:3),D(:,4:5),circles);
+        node=sprintf('motor_%d',meta(3));
+        export_matrix(node,'result',[s r e])
+        metrics=[rate 3600-err first last];
+        if isfinite(av),metrics=[metrics av sd];end
+        export_matrix(node,'metrics',metrics)
         if isfield(options,'synthetic') && options.synthetic
             % Synthetic run only. The 5-turn denominator is singular; retain
             % observations separately, never as speed inputs or a PASS metric.
@@ -168,10 +181,11 @@ for i=1:numel(cases)
         end
         signal(5)=parts(1,3);
         if parts(1,4)
-            [rate,W,b]=GYRCalibrationFunctionWithSpeed(args{:},time,signal,parts(1,5),parts(1,6),parts(1,7));
+            [rate,W,b,~,ww,bb]=original_GYRCalibrationFunctionWithSpeed(args{:},time,signal,parts(1,5),parts(1,6),parts(1,7));
         else
-            [rate,W,b]=GYRCalibrationFunction(args{:},time,signal);
+            [rate,W,b,~,ww,bb]=original_GYRCalibrationFunction(args{:},time,signal);
         end
+        if ~isempty(ww),export_matrix(name,'iterations',[vertcat(ww{:}) reshape([bb{:}],[],1)]),end
         export_matrix(name,'params',[b diag(W)' W(1,2:3) W(2,3) rate]);
         export_matrix(name,'corrected',D*W+b)
     elseif startsWith(name,'gyr') || startsWith(name,'static')
@@ -186,7 +200,8 @@ for i=1:numel(cases)
         options=jsondecode(fileread(fullfile(p,[speed{1} '.options.json'])));
         useTime=seg==4;
         if isfield(options,'time'),useTime=options.time;end
-        [rate,W,b]=GYRCalibrationFunction(args{:},time,[1:4==seg,useTime]);
+        [rate,W,b,~,ww,bb]=original_GYRCalibrationFunction(args{:},time,[1:4==seg,useTime]);
+        if ~isempty(ww),export_matrix(name,'iterations',[vertcat(ww{:}) reshape([bb{:}],[],1)]),end
         export_matrix(name,'params',[b diag(W)' W(1,2:3) W(2,3) rate]);
         export_matrix(name,'corrected',D*W+b)
     end
@@ -258,4 +273,36 @@ end
 function export_matrix(name,kind,M)
 assert(all(isfinite(M(:))) && isreal(M))
 dlmwrite(fullfile('results',[name '.' kind '.csv']),M,'precision','%.17g');
+end
+
+function results=gyro_grid(raw)
+results=zeros(60,18); row=0;
+for mask=1:15
+    for useTime=0:1
+        for measured=0:1
+            signal=[bitget(mask,1:4) useTime]; args=cell(1,4); t=[]; X=[]; Y=[];
+            speeds=[.173719050009929 .519224461179166 .764623027171845];
+            if measured,speeds=[.1736 .5192 .7645];end
+            for k=1:4
+                if ~signal(k),continue,end
+                d=raw(raw(:,1)==k,2:end);
+                args{k}=d(:,1:3);
+                t=[t;d(:,4:5)-d(1,4:5)];
+                if k<4
+                    X=[X;args{k}]; Y=[Y;speeds(k)*ones(size(d,1),1)];
+                end
+            end
+            if isempty(X), X=args{4}; Y=zeros(size(X,1),1);end
+            if measured
+                [rate,W,b]=GYRCalibrationFunctionWithSpeed(args{:},t,signal,speeds(1),speeds(2),speeds(3));
+            else
+                [rate,W,b]=GYRCalibrationFunction(args{:},t,signal);
+            end
+            row=row+1;
+            before=sqrt(mean((module(X)-Y).^2));
+            after=sqrt(mean((module(X*W+b)-Y).^2));
+            results(row,:)=[mask useTime measured rate b reshape(W',1,[]) before after];
+        end
+    end
+end
 end
