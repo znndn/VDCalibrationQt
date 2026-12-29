@@ -151,8 +151,14 @@ if(BUILD_TESTING)
     add_test(NAME fixture COMMAND vdtool fixture "${CMAKE_CURRENT_BINARY_DIR}/testdata")
     add_test(NAME replay COMMAND VDCalibrationQt --replay-test
         "${CMAKE_CURRENT_BINARY_DIR}/testdata/acc.vdr" "${CMAKE_CURRENT_BINARY_DIR}/ui-report")
+    foreach(task IN ITEMS mag repairMag)
+        add_test(NAME replay_${task} COMMAND VDCalibrationQt --replay-test
+            "${CMAKE_CURRENT_BINARY_DIR}/testdata/${task}.vdr"
+            "${CMAKE_CURRENT_BINARY_DIR}/ui-report-${task}")
+    endforeach()
     set_tests_properties(fixture PROPERTIES FIXTURES_SETUP record)
-    set_tests_properties(replay PROPERTIES FIXTURES_REQUIRED record ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-    set_tests_properties(fixture replay PROPERTIES ENVIRONMENT_MODIFICATION
+    set_tests_properties(replay replay_mag replay_repairMag PROPERTIES FIXTURES_REQUIRED record
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(fixture replay replay_mag replay_repairMag PROPERTIES ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()

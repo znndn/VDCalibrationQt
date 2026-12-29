@@ -168,6 +168,8 @@ Session joinGyro(const GyroSegments& sources, bool time, const std::array<double
             require(joined.nodes == s->nodes && joined.model == s->model && joined.hz == s->hz &&
                         joined.options["device"] == s->options["device"],
                     "各档设备、节点和频率必须一致");
+            if (s->options["synthetic"].toBool())
+                joined.options["synthetic"] = true;
             double shift = joined.batches.empty() ? 0. : joined.batches.back().t;
             parts.append(QJsonObject{{"slot", k},
                                      {"count", qint64(s->batches.size())},

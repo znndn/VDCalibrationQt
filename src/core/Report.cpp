@@ -23,6 +23,8 @@ QString summary(const Session& s, const Analysis& a) {
         << " 列/节点\n"
         << "输入 " << s.size() << " 行   " << s.batches.size() << " 批   入选 "
         << a.selection.accepted << " 行   完成 " << a.selection.faces << " 面\n";
+    if (s.options["synthetic"].toBool())
+        out << "合成数据，仅供离线验证。\n";
     if (!s.captureOk())
         out << "采集中断、帧错误或缺帧，记录不完整，仅供排查。\n";
     if (s.options.contains("capture")) {

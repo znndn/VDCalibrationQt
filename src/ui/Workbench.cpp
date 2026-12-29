@@ -2,6 +2,7 @@
 #include "algo/Diagnostics.h"
 #include "algo/Motion.h"
 #include "core/Legacy.h"
+#include "core/MagStride.h"
 #include "ui/MainWindow.h"
 #include "ui_MainWindow.h"
 #include <QCheckBox>
@@ -212,6 +213,48 @@ QList<int> Workbench::ids() const {
             nodes << i;
     return expand(ui.deviceConnectionPanel->currentSuitType(), nodes);
 }
+// Run only on a loaded recording. Keep the displayed fit and write preview on
+// the original path, even when only the diagnostic fit succeeds.
+static Analysis analyzeRecording(const Session& s) {
+    Analysis a;
+    try {
+        a = analyze(s);
+    } catch (const std::exception& e) {
+        a.warnings << QString::fromUtf8(e.what());
+    }
+    if ((s.task == "mag" && s.mode == "qua") || (s.task == "repairMag" && s.mode == "after")) {
+        const auto c = compareMagStride(s);
+        QString text =
+            QString("MAG 选样对照（仅诊断）  原版 %1 行，按布局 %2 行，交集 %3 行，分歧 %4 行")
+                .arg(c.legacy.accepted)
+                .arg(c.layout.accepted)
+                .arg(c.overlap)
+                .arg(c.different);
+        if (c.firstBatch)
+            text += QString("\n首处分歧在第 %1 批、第 %2 行，%3 s。")
+                        .arg(c.firstBatch)
+                        .arg(c.firstRow)
+                        .arg(c.firstTime);
+        for (const auto& n : c.nodes) {
+            text += QString("\n节点 %1  ").arg(n.id);
+            if (!n.legacy.failure.isEmpty() || !n.layout.failure.isEmpty()) {
+                text += QString("原版 %1，按布局 %2")
+                            .arg(n.legacy.failure.isEmpty() ? "可拟合" : n.legacy.failure,
+                                 n.layout.failure.isEmpty() ? "可拟合" : n.layout.failure);
+                continue;
+            }
+            double delta = 0;
+            for (size_t i = 0; i < n.legacy.params.size(); ++i)
+                delta = std::max(delta, std::abs(n.layout.params[i] - n.legacy.params[i]));
+            text += QString("半径 %1 / %2 G，九参数最大绝对差 %3")
+                        .arg(n.legacy.radius, 0, 'g', 8)
+                        .arg(n.layout.radius, 0, 'g', 8)
+                        .arg(delta, 0, 'g', 6);
+        }
+        a.warnings << text;
+    }
+    return a;
+}
 void Workbench::offline(const QString& path) {
     if (!previewAllowed())
         return;
@@ -221,11 +264,7 @@ void Workbench::offline(const QString& path) {
     run(
         [path, s, a] {
             *s = path.isEmpty() ? example() : Session::load(path);
-            try {
-                *a = analyze(*s);
-            } catch (std::exception& e) {
-                a->warnings << e.what();
-            }
+            *a = analyzeRecording(*s);
         },
         [this, s, a] {
             session = s;
@@ -385,7 +424,7 @@ void Workbench::action(const QString& name) {
 bool Workbench::replayTest(const QString& path, const QString& dir) {
     try {
         session = std::make_shared<Session>(Session::load(path));
-        analysis = std::make_shared<Analysis>(analyze(*session));
+        analysis = std::make_shared<Analysis>(analyzeRecording(*session));
         showSession();
         QApplication::processEvents();
         require(replayComplete(*session, analysis->selection) && !analysis->results.empty() &&
@@ -393,6 +432,12 @@ bool Workbench::replayTest(const QString& path, const QString& dir) {
                     ui.showEdit->toPlainText().contains(
                         QString::number(analysis->results.front().fit.bias.x(), 'g', 10)),
                 "回放界面未显示计算结果");
+        if (session->task == "mag" || session->task == "repairMag") {
+            window.setCalibrationCanvasVisible(false);
+            QApplication::processEvents();
+            require(ui.showEdit->isVisible() && ui.showEdit->toPlainText().contains("MAG 选样对照"),
+                    "回放界面未显示 MAG 对照");
+        }
         report(dir, *session, *analysis);
         return window.grab().save(dir + "/replay.png");
     } catch (std::exception& e) {
@@ -761,8 +806,8 @@ void Workbench::motorParams(bool save) {
         int i = 0;
         for (auto k : {"8000", "24000", "36000"}) {
             const auto entry = motor[k].toObject();
-            measured[i++] = measuredMotorSpeed(entry["MotorSpeed"].toDouble(),
-                                                entry["CirclesNum"].toDouble());
+            measured[i++] =
+                measuredMotorSpeed(entry["MotorSpeed"].toDouble(), entry["CirclesNum"].toDouble());
         }
         measuredId = id;
         log(QString("电机 %1   8000 / 24000 / 36000   %2 / %3 / %4 rad/s   缺档则全部回退默认")

@@ -36,9 +36,11 @@ int main(int argc, char** argv) {
             out << verifyDecode(Session::load(path), &p) << "\n";
         } else if (action == "fixture") {
             require(QDir().mkpath(path), "不能创建测试目录");
-            QString file = QDir(path).filePath("acc.vdr");
-            if (!QFile::exists(file))
-                example().save(file);
+            for (QString task : {"acc", "mag", "repairMag"}) {
+                QString file = QDir(path).filePath(task + ".vdr");
+                if (!QFile::exists(file))
+                    example(task).save(file);
+            }
         } else if (action == "example") {
             for (QString task : {"acc", "mag", "repairMag", "repairAcc", "repairGyr", "gyr8000",
                                  "gyr24000", "gyr36000", "static"}) {
