@@ -1,6 +1,7 @@
 #include "algo/Motion.h"
 #include <Eigen/Geometry>
 #include <QJsonArray>
+#include <limits>
 #include <numbers>
 
 namespace vd {
@@ -21,6 +22,9 @@ Vec angleError(const Matrix& q) {
     };
     // MATLAB 行 10 和 end-10。标量在前，终点左乘起点的逆。
     return angles((read(q.rows() - 11) * read(9).inverse()).normalized());
+}
+double measuredMotorSpeed(double speed, double circles) {
+    return circles == 10 && std::isfinite(speed) && speed > 0 ? speed : 0.;
 }
 MotorResult motor(const Matrix& d, int circles) {
     require(circles > 0 && d.rows() >= 3 && d.cols() == 5 && d.allFinite(),
@@ -59,7 +63,12 @@ MotorResult motor(const Matrix& d, int circles) {
     m.angle = integrate(1, true);
     // 原版按固定 3600° 算误差，即使圈数不同也不改动；非十圈只允许查看。
     const double target = 360. * circles;
-    m.ratio = target / (target - (3600 - m.angle));
+    const double denominator = target - (3600 - m.angle);
+    // At exactly five turns the denominator is zero. Accumulated roundoff can
+    // leave a tiny positive value, making a sign check alone platform dependent.
+    const double roundoff = 8 * std::numeric_limits<double>::epsilon() * d.rows() * 3600;
+    require(denominator > roundoff, "原版固定 3600° 导致补偿分母为负或接近零，请校对圈数");
+    m.ratio = target / denominator;
     require(std::isfinite(m.ratio) && m.ratio > 0, "原版固定 3600° 导致比例无效，请校对圈数");
     int mid = int(moving.size() / 2) - 1;
     m.start = moving.front();
@@ -97,8 +106,10 @@ Analysis analyzeMotion(const Session& s) {
             auto old = s.options["oldG"].toArray();
             if (old.size() == 9) {
                 Nine c;
-                for (int j = 0; j < 9; ++j)
+                for (int j = 0; j < 9; ++j) {
+                    require(old[j].isDouble(), "原 GYR 参数无效");
                     c[j] = old[j].toDouble();
+                }
                 d = (d * symmetric(c)).rowwise() + Vec(c[0], c[1], c[2]).transpose();
             } else
                 a.warnings << "无原 GYR 参数，未补偿，仅供诊断";
@@ -122,8 +133,17 @@ Analysis analyzeMotion(const Session& s) {
                               .arg(r.angle);
             if (circles != 10)
                 a.warnings << "非 10 圈受旧版固定 3600° 影响，禁止用作实测速度";
-            if (std::abs(r.angle - 360 * circles) > 180)
+            const bool angleOk = std::abs(r.angle - 360. * circles) <= 180;
+            if (!angleOk)
                 a.warnings << "积分与设定相差超过半圈，禁止纳入电机参数";
+            const int speed = s.options["speed"].toInt();
+            a.motorSpeedEligible = replayComplete(s, a.selection) && old.size() == 9 && angleOk &&
+                                   !s.options["synthetic"].toBool() &&
+                                   s.options["motorId"].toInt(-1) >= 0 &&
+                                   (speed == 8000 || speed == 24000 || speed == 36000) &&
+                                   measuredMotorSpeed(r.speed, s.options["circles"].toInt()) > 0;
+            if (!a.motorSpeedEligible)
+                a.warnings << "本次结果仅供诊断，不能保存为实测速度";
             break;
         }
     }

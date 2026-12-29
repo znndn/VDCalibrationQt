@@ -71,6 +71,19 @@ for i=1:numel(cases)
         circles=readmatrix(fullfile(p,'motor.turns.csv'));
         [s,r,e]=getMotorSpeed(D(:,1:3),D(:,4:5),circles);
         export_matrix(sprintf('motor_%d',meta(3)),'result',[s r e])
+        options=jsondecode(fileread(fullfile(p,'motor.options.json')));
+        if isfield(options,'synthetic') && options.synthetic
+            % Synthetic run only. The 5-turn denominator is singular; retain
+            % observations separately, never as speed inputs or a PASS metric.
+            i=(0:3200)';
+            t=[i*.01 i*.00998];
+            for scale=[1 1.0001 .9999]
+                g=zeros(numel(i),3);
+                g(i>100 & i<=3100,3)=pi/3*scale;
+                [s5,r5,e5]=getMotorSpeed(g,t,5);
+                fprintf('5 turns scale=%.8g speed=%.17g ratio=%.17g error=%.17g\n',scale,s5,r5,e5);
+            end
+        end
     elseif startsWith(name,'repairMag') || startsWith(name,'repairAcc')
         [b,Y,sd]=original_repair(D,startsWith(name,'repairMag'));
         assert(sd<=.2)

@@ -727,7 +727,7 @@ void Workbench::motorParams(bool save) {
         int id = widget<QLineEdit>("motorIdEdit")->text().toInt();
         if (save) {
             require(session && analysis && session->task == "motor" && !analysis->extra.empty() &&
-                        analysis->warnings.size() == 1,
+                        analysis->motorSpeedEligible,
                     "本次电机结果无效或圈数存疑");
             id = session->options["motorId"].toInt();
         }
@@ -759,8 +759,11 @@ void Workbench::motorParams(bool save) {
             saveFile(motorFile, QJsonDocument(db).toJson());
         }
         int i = 0;
-        for (auto k : {"8000", "24000", "36000"})
-            measured[i++] = motor[k].toObject()["MotorSpeed"].toDouble();
+        for (auto k : {"8000", "24000", "36000"}) {
+            const auto entry = motor[k].toObject();
+            measured[i++] = measuredMotorSpeed(entry["MotorSpeed"].toDouble(),
+                                                entry["CirclesNum"].toDouble());
+        }
         measuredId = id;
         log(QString("电机 %1   8000 / 24000 / 36000   %2 / %3 / %4 rad/s   缺档则全部回退默认")
                 .arg(id)

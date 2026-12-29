@@ -3,8 +3,36 @@
 #include "core/Legacy.h"
 #include "core/Report.h"
 #include <QDir>
+#include <QJsonArray>
+#include <numbers>
 
 namespace vd {
+Session motorExample(int turns, double scale) {
+    require(turns == 5 || turns == 10, "电机示例仅支持 5 或 10 圈");
+    Session s;
+    s.task = "motor";
+    s.nodes = {1};
+    s.options = {{"synthetic", true},
+                 {"circles", turns},
+                 {"motorId", 1},
+                 {"speed", 24000},
+                 {"oldG", QJsonArray{0, 0, 0, 1, 1, 1, 0, 0, 0}}};
+    // 100 Hz, 1 s rest at each end, 600 intervals at pi/3 rad/s per revolution.
+    for (int i = 0; i <= 200 + 600 * turns; ++i) {
+        Batch b;
+        b.t = i * .01;
+        Values v{};
+        if (i > 100 && i <= 100 + 600 * turns)
+            v[5] = std::numbers::pi / 3 * scale;
+        v[9] = b.t;
+        v[10] = i * .00998;
+        v[11] = 1;
+        b.rows.push_back({2, i % 256, {v}});
+        s.batches.push_back(std::move(b));
+    }
+    return s;
+}
+
 // 构造确定性的非连续节点、负值、保留字及逐手指时间。只在内存组帧。
 void interoperabilityExamples(const QString& path) {
     QDir directory(path);
@@ -62,5 +90,18 @@ void interoperabilityExamples(const QString& path) {
     auto layout = example("mag");
     layout.options["correctMagStride"] = true;
     report(path, layout, analyze(layout));
+    auto spin = motorExample(10);
+    report(path, spin, analyze(spin));
+    spin.save(directory.filePath("motor.vdr"));
+    auto angle = example();
+    angle.task = "angle";
+    angle.batches.resize(14);
+    // Non-commuting rotations at MATLAB rows 10 and end-10 (32 of 42).
+    for (auto& sample : angle.batches[3].rows[0].samples)
+        sample[11] = sample[12] = std::sqrt(.5);
+    for (auto& sample : angle.batches[10].rows[1].samples)
+        sample[11] = sample[14] = std::sqrt(.5);
+    report(path, angle, analyze(angle));
+    angle.save(directory.filePath("angle.vdr"));
 }
 } // namespace vd

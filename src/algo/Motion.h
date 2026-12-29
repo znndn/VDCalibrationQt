@@ -6,6 +6,8 @@ struct MotorResult {
     int start = 0, end = 0;
 };
 MotorResult motor(const Matrix& data, int circles);
+// Missing or rejected entries use the same zero sentinel as an unmeasured speed slot.
+double measuredMotorSpeed(double speed, double circles);
 Vec angleError(const Matrix& quaternions);
 Analysis analyzeMotion(const Session& s);
 using GyroSegments = std::array<std::shared_ptr<Session>, 4>;

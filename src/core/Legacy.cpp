@@ -1,4 +1,5 @@
 #include "core/Legacy.h"
+#include "algo/Motion.h"
 #include <QFile>
 #include <QtEndian>
 #include <cmath>
@@ -341,8 +342,9 @@ LegacyParams importParams(const MatFile& values) {
         int j = 0;
         for (auto k : {"Speed8000", "Speed24000", "Speed36000"}) {
             auto field = params[i].fields.value(k).fields;
-            if (field.contains("MotorSpeed"))
-                result.motors[int(ids[i])][j] = field["MotorSpeed"].scalar();
+            if (field.contains("MotorSpeed") && field.contains("CirclesNum"))
+                result.motors[int(ids[i])][j] =
+                    measuredMotorSpeed(field["MotorSpeed"].scalar(), field["CirclesNum"].scalar());
             ++j;
         }
     }

@@ -38,6 +38,7 @@ struct Analysis {
     QStringList warnings;
     QMap<int, Matrix> extra;
     Matrix motorInput;
+    bool motorSpeedEligible = false;
 };
 Analysis analyze(const Session& s);
 } // namespace vd

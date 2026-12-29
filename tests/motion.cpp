@@ -1,10 +1,52 @@
 #include "algo/Motion.h"
+#include "core/Fixtures.h"
 #include <QTemporaryDir>
 #include <iostream>
 #include <numbers>
 using namespace vd;
+static void verifyMotorEligibility() {
+    auto ten = motorExample(10);
+    require(!analyze(ten).motorSpeedEligible, "synthetic speed saved");
+    ten.options.remove("synthetic"); // Model a complete recording, no hardware or file access.
+    require(analyze(ten).motorSpeedEligible, "valid ten turns rejected");
+    ten.options["circles"] = 5;
+    require(!analyze(ten).motorSpeedEligible, "ten turns labelled five");
+    ten.options["circles"] = 10;
+    ten.options["capture"] = QJsonObject{{"incomplete", true}};
+    require(!analyze(ten).motorSpeedEligible, "interrupted measurement");
+    ten.options.remove("capture");
+    ten.options.remove("oldG");
+    require(!analyze(ten).motorSpeedEligible, "missing original GYR");
+
+    auto five = motorExample(5);
+    double radians = 0;
+    for (const auto& batch : five.batches)
+        radians += batch.rows[0].samples[0][5] / five.hz;
+    require(five.size() == 3201 && std::abs(radians - 10 * std::numbers::pi) < 1e-9,
+            "physical five turns");
+    try {
+        analyze(five);
+        throw std::logic_error("singular five-turn denominator accepted");
+    } catch (const std::runtime_error& e) {
+        require(QString::fromUtf8(e.what()).contains("3600"), "unexpected failure");
+    }
+    // A small positive error avoids the singularity, but amplifies the ratio to 10,000.
+    auto high = motorExample(5, 1.0001);
+    high.options.remove("synthetic");
+    const auto result = analyze(high);
+    require(std::abs(result.extra[1](0, 1) - 10000) < .001 && !result.motorSpeedEligible,
+            "unstable five turns accepted");
+    five.options.remove("synthetic");
+    five.options["circles"] = 10;
+    require(!analyze(five).motorSpeedEligible, "five turns labelled ten");
+    require(measuredMotorSpeed(.5, 5) == 0 && measuredMotorSpeed(.5, 0) == 0 &&
+                measuredMotorSpeed(.5, 10) == .5 && measuredMotorSpeed(-1, 10) == 0,
+            "stored speed validation");
+}
+
 int main() {
     try {
+        verifyMotorEligibility();
         Matrix d = Matrix::Zero(6201, 5);
         for (int i = 0; i < d.rows(); ++i) {
             d(i, 3) = i * .01;
@@ -17,7 +59,7 @@ int main() {
                     std::abs(r.speed - std::numbers::pi / 3) < 1e-9 && r.error < 1e-7,
                 "10 turns");
         auto other = motor(d, 5);
-        require(std::abs(other.ratio - 1) < 1e-8, "legacy 3600");
+        require(std::abs(other.ratio - 1) < 1e-8, "legacy 3600 on ten turns labelled five");
         Matrix q = Matrix::Zero(42, 4);
         q.col(0).setOnes();
         q(31, 0) = q(31, 3) = std::sqrt(.5);
