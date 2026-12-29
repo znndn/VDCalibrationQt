@@ -16,3 +16,10 @@ Thumbs.db
 # Generated artifacts
 *.log
 *.bak
+
+/local/
+/dist/
+*.vdr
+*.mat
+*.vdbackup
+*.private.json

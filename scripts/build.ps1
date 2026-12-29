@@ -12,8 +12,9 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $preset = $Config.ToLowerInvariant()
 $buildDir = Join-Path $projectRoot "build\$preset"
-$vcvars = "C:\BuildTools\VS2022\VC\Auxiliary\Build\vcvars64.bat"
-$qtBin = "C:\Qt\6.9.3\msvc2022_64\bin"
+$vcvars = if ($env:VD_VCVARS) { $env:VD_VCVARS } else { "C:\BuildTools\VS2022\VC\Auxiliary\Build\vcvars64.bat" }
+$qtRoot = if ($env:VD_QT_ROOT) { $env:VD_QT_ROOT } else { "C:\Qt\6.9.3\msvc2022_64" }
+$qtBin = Join-Path $qtRoot "bin"
 
 if (-not (Test-Path -LiteralPath $vcvars)) {
     throw "MSVC vcvars64.bat not found at: $vcvars"
@@ -23,7 +24,7 @@ $env:PATH = "$qtBin;$env:PATH"
 
 $cmds = @()
 if ($Reconfigure -or -not (Test-Path -LiteralPath (Join-Path $buildDir "CMakeCache.txt"))) {
-    $cmds += "cmake --preset $preset"
+    $cmds += "cmake --preset $preset -DCMAKE_PREFIX_PATH=`"$qtRoot`""
 }
 if (-not $ConfigureOnly) {
     $cmds += "cmake --build --preset $preset"
@@ -39,7 +40,7 @@ if ($cmds.Count -gt 0) {
     }
 }
 
-$exe = Join-Path $buildDir "VDCalibrationQt.exe"
+$exe = Join-Path $buildDir "bin\VDCalibrationQt.exe"
 
 if ($SmokeTest) {
     if (-not (Test-Path -LiteralPath $exe)) {
@@ -47,10 +48,8 @@ if ($SmokeTest) {
     }
     $env:QT_QPA_PLATFORM = "offscreen"
     Write-Host "[build.ps1] Running offscreen smoke test..."
-    & $exe --smoke-test
-    if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
-    }
+    $process = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw "Smoke failed: $($process.ExitCode)" }
     Write-Host "[build.ps1] Smoke test PASSED."
 }
 
