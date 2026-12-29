@@ -1,31 +1,77 @@
 # VDCalibrationQt
 
-`D:\WorkSpace\CalibrateFull+mHand20260717` 的 Qt 6 (`QWidgets`) 重构工程。
+把 VDCalibrationTools 1229.2 的动捕出厂校准流程迁移到 Qt 6 Widgets / C++20。桌面程序默认未连接，从工具栏 **打开记录…** 或 **ACC 示例** 开始。算法用 Eigen 原生执行，日常回放无需 MATLAB。
 
-## 本机环境
-- **Qt**: `C:\Qt\6.9.3\msvc2022_64`（使用原生 `Fusion` 风格，**无 QSS**）
-- **Compiler**: MSVC 2022 (`C:\BuildTools\VS2022`, `cl.exe 14.44.35207`) + Windows SDK `10.0.26100.0`
-- **Build Tools**: CMake 4.5.2 + Ninja 1.13.2
-- **Editor**: VS Code + `qt-cpp-pack` + `cmake-tools` + `cpptools` (`cppvsdbg`)
+- 同事试用请看[三分钟演示](docs/DEMO.md)，本地 ZIP 的生成与验包命令见下文。
+- 公司现场记录保留在[12 月 29 日交接](docs/HANDOFF.md)。[居家交接](docs/HANDOFF-HOME.md)单独列出离线结果、原版疑点和复测顺序。
+- [迁移索引](docs/MAP.md)对应 GUIDE 回调、协议、算法与测试入口。
 
-## Phase 1 范围
-- 仅使用原生 `QWidgets` + `QHBoxLayout` / `QVBoxLayout` / `QGridLayout` + `QSplitter` + `QStackedWidget`（零 QSS，无 `setStyleSheet`）。
-- 保留原版中文文案，默认启动为**未连接**状态。
-- 可通过顶部菜单栏 **「预览」** 自由切换界面状态（未连接 / 已连接 / 数据可视化 / 出厂校准 / 异常检测）与权限级别（普通用户 / 管理员 / 开发者）。
-- `axes1`（节点拓扑图）与 `axes2`（曲线/校准状态图）当前使用 `PlaceholderCanvas` 占位，暂不绘制图像。
+## 当前可用范围
 
-## 常用操作（VS Code）
-- 打开工程：`code D:\WorkSpace\VDCalibrationQt`
-- 默认使用 `CMakePresets.json`（`debug` / `release`），按 `F5` 使用 `cppvsdbg` 调试。
-- 命令行构建与验证：
-  - `.\scripts\build.ps1 -Config Debug -SmokeTest`
-  - `.\scripts\build.ps1 -Config Release -SmokeTest`
-  - `.\scripts\build.ps1 -Config Release -Deploy`
-- 双击 `.ui` 文件会打开 Qt Designer。
+| 入口 | 用途与边界 |
+| --- | --- |
+| VDCalibrationQt | 节点拓扑、波形和残差，按原始批次复算，查看九参数，导出报告，导入和导出兼容 MAT。回放禁止下发。 |
+| vdtool | 生成合成记录、回放、MAG 双路径诊断、比较 MATLAB 输出。另有 params、convert 等本地互转命令。 |
+| 常规开发版 | 提供串口工作线程、分组协议、异步录制、备份和写入预览。现场独立工具 vdrecord 仅用于人工确认后的 Full 只读采集，离线测试不调用它。 |
+| 离线试用版 | 单独编译，禁用搜索和连接串口，不构建 vdrecord，不加载本地协议进行解码，不保存本机电机速度。 |
 
-## 目录结构
-- `src/core/UiTypes.h` — UI 状态枚举与 Mock 节点数据
-- `src/ui/` — 主窗口与各独立面板（`.ui/.h/.cpp`）
-- `src/protocol/` — [预留] Phase 2 串口通信与协议编解码
-- `src/algo/` — [预留] Phase 3 校准与检测算法（Eigen3）
-- `tests/` — [预留] 单元测试
+算法包括 ACC 多面、MAG、静止及多速度 GYR、时间比例、电机速度、姿态误差、基础与动静态检测、二次校准。**出厂 MAG 仍禁止写入**。原版用 10 列选样、15 列求解，按布局选样只用于诊断。电机公式保留原版固定 3600°，非 10 圈或圈数缺失的速度不作为实测值，三档不全时整组回退默认速度。
+
+## 构建与测试
+
+Windows x64、MSVC x64、Windows SDK、CMake 3.25+（预设格式 v6）、Ninja、Qt 6.5+ 的 MSVC 套件，需 Widgets、Concurrent、SerialPort 和 Network。部署用同一套件的 windeployqt。公司预设为 Qt 6.9.3 / MSVC 2022。不要混用 MinGW Qt 和 MSVC。
+
+CMake 优先查找 Eigen3 3.4。无网络时可提前把 Eigen 3.4.0 解压到 build/deps/eigen-3.4.0，使其中包含 Eigen/Core。否则首次配置会按固定哈希下载头文件。
+
+在仓库根目录用 PowerShell 7 执行。已有公司默认路径时可省略前两行，其他机器按本机实际目录设置，仅影响当前进程。
+
+~~~powershell
+$env:VD_QT_ROOT = 'C:\Qt\6.9.3\msvc2022_64'
+$env:VD_VCVARS = 'C:\BuildTools\VS2022\VC\Auxiliary\Build\vcvars64.bat'
+.\scripts\build.ps1 -Config Release -Reconfigure -SmokeTest -Deploy
+ctest --test-dir build/release --output-on-failure --no-tests=error
+~~~
+
+常规输出在 build/release/bin。Debug 用同一脚本的 -Config Debug 和 build/debug。CTest 覆盖录制与异常退出、协议和参数计划、选样与求解、检测、MAT 往返、比较器、GUI 离屏回放。现场操作与隔离 MATLAB 对照均不在 CTest 中。
+
+## 无硬件复算
+
+每次使用新目录。示例使用非连续硬件 ID 1、4，报告保留原批次、时标、选样掩码、逐节点三轴输入、参数、校正值和残差。多段 GYR 另有分段表。单独的电机和姿态样例是合成信号。
+
+~~~powershell
+$bin = (Resolve-Path .\build\release\bin).Path
+$run = Join-Path $PWD ('local\demo-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
+& "$bin\vdtool.exe" example "$run\examples"
+& "$bin\vdtool.exe" replay "$run\examples\acc.vdr" "$run\acc"
+& "$bin\vdtool.exe" replay "$run\examples\gyroCombined.vdr" "$run\gyro"
+& "$bin\vdtool.exe" mag-stride "$run\examples\mag.vdr" "$run\mag"
+& "$bin\vdtool.exe" mag-stride "$run\examples\repairMag.vdr" "$run\repair"
+& "$bin\VDCalibrationQt.exe"
+~~~
+
+在界面打开 mag.vdr 或 repairMag.vdr，点击曲线右上角的“校准界面”看末尾对照。命令行 mag-stride 也可读取相应模式的 view 记录，目录必须尚不存在。masks.csv 的批号、行号从 1 开始，节点文件在两份掩码并集上列出模长残差及三轴校正值之差。求解失败会注明原因。命令行非零退出时应查阅诊断信息，即使留下了部分报告。回放成功只表明复算完成，不能据此判定参数可写。
+
+## 隔离 MATLAB 对照
+
+需 MATLAB（本轮 R2025b），姿态用例依赖 quatmultiply、quatinv。把新版原工程解压到仓库外或被忽略的 local 目录，Source 指向含 VDCalibrationTools.m、.fig、.mlappinstall 的工程根目录。不要运行原 GUI 或导入设备配置。
+
+~~~powershell
+$source = (Resolve-Path '.\local\original\出厂校准Full+mHand20260717').Path
+.\scripts\compare.ps1 -Source $source
+# 复算一份已有的合成记录
+.\scripts\compare.ps1 -Source $source -Recording "$run\examples\mag.vdr"
+~~~
+
+必要时加 -Matlab 指定 matlab.exe。脚本在 build/matlab 下创建独立目录，保留 reference.log，local/compare-* 下有 cpp、matlab、comparison.txt 和版本指纹。合成集检查选样、求解输入、参数、校正矩阵、部分迭代、组帧、分块尾块、10 圈电机及姿态误差。5 圈奇点只记录现象。详情与数值容差见居家交接。
+
+## 生成离线试用包
+
+~~~powershell
+.\scripts\build.ps1 -Config Release -OfflineOnly -Reconfigure -SmokeTest -Deploy
+ctest --test-dir build/offline-release --output-on-failure --no-tests=error
+.\scripts\package-offline.ps1
+~~~
+
+脚本按依赖拷贝 x64 Release 运行库，默认从 VD_VCVARS 对应安装目录寻找工具，也可显式提供 -CrtDir 和 -Dumpbin。解压到新目录，缩减 PATH，测试 Windows 与 offscreen 平台、三份回放、命令行和 GUI 的报告一致性。验包成功才输出 dist 下的 ZIP 和 SHA-256。不要打包整个构建目录。
+
+现场数据、日志、凭据、配置、MATLAB 原工程及构建产物均留在本地。提交前检查 git status 与暂存内容。
