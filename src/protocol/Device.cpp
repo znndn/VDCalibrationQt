@@ -27,6 +27,8 @@ Bytes Device::request(const Bytes& data, int address, int opcode, bool codedFram
     QElapsedTimer wait;
     wait.start();
     Parser parser;
+    if (opcode == 0xd3 && info.model == SuitType::VDSuitFull)
+        parser.fullHandTimeAddress = address;
     while (wait.elapsed() < timeout) {
         if (!port->bytesAvailable() && !port->waitForReadyRead(40)) {
             require(port->error() == QSerialPort::TimeoutError ||
@@ -36,14 +38,10 @@ Bytes Device::request(const Bytes& data, int address, int opcode, bool codedFram
         }
         auto rx = port->readAll();
         log("rx", rx);
-        for (auto f : parser.feed(rx)) {
+        const auto* replyCodec = codedFrame ? codec(data.front() == '{' ? address : 255) : nullptr;
+        for (auto f : parser.feed(rx, replyCodec, info.model)) {
             if (f.front() != data.front() || f.size() < 12)
                 continue;
-            if (codedFrame && codec(f[0] == '{' ? address : 255)) {
-                auto payload = profile.scramble(
-                    f.mid(4, f.size() - 6), f[0] == '{' ? SuitType::mHandPro : info.model, true);
-                f.replace(4, payload.size(), payload);
-            }
             if (number(f, 5) != quint32(address) || number(f, 6) != quint32(opcode) ||
                 number(f, 7, 2) + 11 != f.size())
                 continue;
@@ -111,7 +109,7 @@ DeviceInfo Device::open(const QString& name, SuitType model, const QString& logP
         };
         if (model != SuitType::mHandPro)
             handshake(255);
-        if (model != SuitType::VDSuitFull) {
+        if (model == SuitType::DreamsCapX1 || model == SuitType::mHandPro) {
             handshake(5);
             handshake(8);
         }
@@ -325,7 +323,7 @@ Session Device::collect(Session s, QString path, std::atomic_int& stop,
                 progress(p);
                 p.recent.rows.clear();
             }
-            if (state.done || (s.task == "basic" && p.rows >= 240))
+            if (state.done)
                 break;
         }
     } catch (std::exception& e) {
@@ -358,8 +356,34 @@ bool Device::retest(const Group& group) {
             close();
         }
     });
-    auto f = request(packet, addr, op, true);
-    return f.size() > 30;
+    Session s;
+    s.width = 10;
+    s.model = info.model;
+    s.mode = "after";
+    s.nodes = group.ids;
+    Decoder decoder(s);
+    send(packet);
+    QElapsedTimer wait;
+    wait.start();
+    int good = 0;
+    while (wait.elapsed() < 2200 && good < 5) {
+        if (!port->bytesAvailable() && !port->waitForReadyRead(40))
+            continue;
+        auto bytes = port->readAll();
+        log("rx", bytes);
+        for (auto& row : decoder.decode(bytes, wait.elapsed() / 1000., codec(addr))) {
+            if ((row.present & mask) != mask)
+                return false;
+            for (auto& values : row.samples)
+                if (std::all_of(values.begin(), values.begin() + 9,
+                                [](double v) { return v == 0; }))
+                    return false;
+            ++good;
+        }
+    }
+    guard.dismiss();
+    stopStreaming({addr});
+    return good >= 5 && !decoder.bad && !decoder.parser.errors;
 }
 Receipt Device::apply(const Plan& plan, const QString& path, const QString& confirmed) {
     require(!blocked && info.role == PrivilegeLevel::Factory && confirmed == info.identity &&

@@ -65,7 +65,8 @@ QList<Group> groups(SuitType model, QList<int> selected, bool right, bool left) 
         if ((r.contains(id) && id != r.first()) || (l.contains(id) && id != l.first()))
             continue;
         bool isR = id == r.front() && right, isL = id == l.front() && left;
-        bool glove = (isR || isL) && model != SuitType::VDSuitFull;
+        bool glove =
+            (isR || isL) && (model == SuitType::mHandPro || model == SuitType::DreamsCapX1);
         if (model == SuitType::mHandPro && !glove)
             continue;
         list.append({id, isR ? r : isL ? l : QList<int>{id}, glove, model});
@@ -74,7 +75,7 @@ QList<Group> groups(SuitType model, QList<int> selected, bool right, bool left) 
 }
 int Group::address() const { return model == SuitType::mHandPro ? 5 + 3 * root : root; }
 Bytes Group::read(bool time, const Profile* codec) const {
-    if (model == SuitType::DreamsCapX1 && !glove && !time)
+    if ((model == SuitType::DreamsCapX1 || model == SuitType::VDSuit) && !glove && !time)
         return command(false, 255, 0x8c, be(1u << root, 3), codec, model);
     return command(glove, address(), time ? (glove ? 0x8c : 0xd3) : (glove ? 0x89 : 0xd1), {},
                    codec, model);
@@ -115,13 +116,13 @@ Bytes Group::write(int field, const ValuesById& data, const Profile* codec) cons
     }
     if (glove)
         return command(true, address(), field ? 0x96 - field : 0x88, bytes, codec, model);
-    if (model == SuitType::DreamsCapX1)
+    if ((model == SuitType::DreamsCapX1 || model == SuitType::VDSuit))
         return command(false, 255, 0x8b, be(1u << root, 3) + char(field) + bytes, codec, model);
     return command(false, address(), 0xd0, char(field) + bytes, codec, model);
 }
 ValuesById Group::decode(const Bytes& raw, const Bytes& time) const {
     ValuesById values;
-    int start = model == SuitType::DreamsCapX1 && !glove ? 3 : 0;
+    int start = (model == SuitType::DreamsCapX1 || model == SuitType::VDSuit) && !glove ? 3 : 0;
     require(raw.size() == start + 56 * ids.size() && time.size() == 4 * ids.size(),
             "Raw/Time 分组长度错误，检查手套是否在线");
     if (start)

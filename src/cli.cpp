@@ -1,3 +1,4 @@
+#include "core/Legacy.h"
 #include "core/Report.h"
 #include "protocol/Protocol.h"
 #include <QCoreApplication>
@@ -13,7 +14,22 @@ int main(int argc, char** argv) {
                 "vdtool example DIR | replay FILE DIR | compare DIR MATLAB_RESULTS");
         auto action = args[1];
         QString path = args[2];
-        if (action == "decode") {
+        if (action == "params") {
+            auto file = readMat(path);
+            auto data = importParams(file);
+            out << "nodes=" << data.nodes.size() << " values=" << data.values.size()
+                << " need=" << data.need << " motors=" << data.motors.size() << "\n";
+            if (args.size() == 4) {
+                writeMat(args[3], file);
+                auto r = importParams(readMat(args[3]));
+                require(r.values == data.values && r.motors == data.motors &&
+                            r.nodes == data.nodes && r.need == data.need,
+                        "MAT 参数往返失败");
+            }
+        } else if (action == "convert" && args.size() == 7) {
+            importRecording(readMat(path), SuitType(args[3].toInt()), args[4].toDouble(), args[5])
+                .save(args[6]);
+        } else if (action == "decode") {
             auto p = Profile::local();
             out << verifyDecode(Session::load(path), &p) << "\n";
         } else if (action == "fixture") {

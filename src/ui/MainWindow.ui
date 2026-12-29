@@ -36,7 +36,7 @@
     <item>
      <widget class="QGroupBox" name="outerFrameBox">
       <property name="title">
-       <string>Calibration Tools 0916.1</string>
+       <string>Calibration Tools 1229.2</string>
       </property>
       <property name="alignment">
        <set>Qt::AlignCenter</set>

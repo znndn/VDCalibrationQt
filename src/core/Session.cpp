@@ -24,6 +24,8 @@ void saveFile(const QString& path, const QByteArray& data) {
 }
 int nodeCount(SuitType model) {
     switch (model) {
+    case SuitType::VDSuit:
+        return 17;
     case SuitType::VDSuitFull:
         return 27;
     case SuitType::mHandPro:
@@ -35,6 +37,8 @@ int nodeCount(SuitType model) {
     }
 }
 QList<int> hand(SuitType model, bool left) {
+    if (model == SuitType::VDSuit)
+        return {left ? 8 : 5};
     bool pro = model == SuitType::mHandPro;
     int n = model == SuitType::VDSuitFull ? 5 : 7;
     int start = (pro ? 2 : 17) + (left ? n : 0);
@@ -61,6 +65,13 @@ qsizetype Session::size() const {
     return n;
 }
 void Session::check() const {
+    require(!task.isEmpty() && task.size() <= 32 &&
+                std::all_of(task.cbegin(), task.cend(),
+                            [](QChar c) { return c.isLetterOrNumber() && c.unicode() < 128; }),
+            "任务名称无效");
+    require((mode == "qua" && width == 15) ||
+                ((mode == "before" || mode == "after") && width == 10),
+            "记录模式和列数不一致");
     require((width == 10 || width == 15) && hz > 0 && hz <= 10000 && !nodes.empty(),
             "检查记录布局、频率与节点列表");
     int prev = -1;

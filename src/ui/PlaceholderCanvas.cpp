@@ -44,7 +44,7 @@ void PlaceholderCanvas::paintEvent(QPaintEvent* e) {
     p.setRenderHint(QPainter::Antialiasing);
     auto ink = palette().color(QPalette::Text), grid = palette().color(QPalette::Mid);
     p.setPen(ink);
-    if (suit >= 2 && suit <= 4) {
+    if (suit == 0 || (suit >= 2 && suit <= 4)) {
         const auto model = vd::SuitType(suit);
         auto point = [&](int x, int y) {
             return QPointF(12 + (width() - 24) * x / 100., 12 + (height() - 38) * y / 100.);

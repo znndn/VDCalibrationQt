@@ -39,7 +39,10 @@ void report(const QString& dir, const Session& s, const Analysis& analysis) {
     QString prefix = QDir(dir).filePath(s.task);
     saveFile(prefix + ".txt", summary(s, analysis).toUtf8());
     for (auto it = analysis.extra.begin(); it != analysis.extra.end(); ++it)
-        saveFile(prefix + "_" + QString::number(it.key()) + ".result.csv", csv(it.value()));
+        saveFile(
+            prefix + "_" + QString::number(it.key()) +
+                (s.task == "basic" || s.task.startsWith("detect") ? ".grade.csv" : ".result.csv"),
+            csv(it.value()));
     if (analysis.motorInput.rows()) {
         saveFile(prefix + ".input.csv", csv(analysis.motorInput));
         saveFile(prefix + ".turns.csv", QByteArray::number(s.options["circles"].toInt(10)));

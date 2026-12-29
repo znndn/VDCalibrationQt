@@ -97,4 +97,7 @@ $process=Start-Process -FilePath $Matlab -WorkingDirectory $work -WindowStyle Hi
 if($ConfirmedFullPort){New-Item -ItemType File -Path "$env:VD_OUT\ended" -Force | Out-Null}
 Get-Content -LiteralPath "$work\reference.log" -Encoding UTF8 -Tail 18
 if($process.ExitCode -ne 0){ throw "MATLAB exit $($process.ExitCode). See $work\reference.log" }
-if($InputDir){Write-Host "Reference outputs: $work\results"}
+if($InputDir){
+    $env:VD_LAST_REFERENCE="$work\results"
+    Write-Host "Reference outputs: $work\results"
+}

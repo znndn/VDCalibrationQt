@@ -43,6 +43,8 @@ PrivilegeLevel Profile::authenticate(const QString& password) const {
     return PrivilegeLevel::Normal;
 }
 Bytes Profile::scramble(Bytes data, SuitType model, bool receive) const {
+    if (model == SuitType::VDSuit)
+        model = SuitType::DreamsCapX1;
     auto table = config[suitTypeDisplayNames().value(int(model))].toArray();
     require(table.size() == 16, "无效设备编码配置");
     // 与根目录的 Data_Encrypt / Data_Decrypt 互操作。尾块仅进行位变换。
@@ -112,7 +114,7 @@ Bytes Profile::handshake(SuitType model, int address) const {
     require(payload.size() == (model == SuitType::VDSuitFull ? 18 : 16), "缺少握手配置");
     return command(glove, address, 128, payload);
 }
-QList<Bytes> Parser::feed(const Bytes& chunk) {
+QList<Bytes> Parser::feed(const Bytes& chunk, const Profile* replyCodec, SuitType model) {
     pending += chunk;
     QList<Bytes> out;
     qsizetype i = 0, partial = -1;
@@ -128,6 +130,12 @@ QList<Bytes> Parser::feed(const Bytes& chunk) {
             break;
         }
         int length = int(number(pending, i + 2, 2)) + 6;
+        // 实机 Full v3 的 5/8 组 D3 外层长度为 0x14，内层为 25，实收 36 字节。
+        // 仅等待对应手的时间应答时适配，仍要求帧尾、校验及内部字段全部匹配。
+        bool handTime = model == SuitType::VDSuitFull && start == '[' && length == 26 &&
+                        (fullHandTimeAddress == 5 || fullHandTimeAddress == 8);
+        if (handTime)
+            length = 36;
         if (length < 11 || length > 4096) {
             if (partial < 0)
                 ++errors;
@@ -140,16 +148,23 @@ QList<Bytes> Parser::feed(const Bytes& chunk) {
             ++i;
             continue;
         }
-        if (pending[i + length - 2] != (start == '[' ? ']' : '}') ||
-            checksum(QByteArrayView(pending).sliced(i, length - 1)) !=
-                quint8(pending[i + length - 1])) {
+        Bytes candidate = pending.mid(i, length);
+        if (replyCodec) {
+            auto plain = replyCodec->scramble(candidate.mid(4, length - 6),
+                                              start == '{' ? SuitType::mHandPro : model, true);
+            candidate.replace(4, plain.size(), plain);
+        }
+        if ((handTime && (number(candidate, 5) != quint32(fullHandTimeAddress) ||
+                          number(candidate, 6) != 0xd3 || number(candidate, 7, 2) != 25)) ||
+            candidate[length - 2] != (start == '[' ? ']' : '}') ||
+            checksum(QByteArrayView(candidate).first(length - 1)) != quint8(candidate.back())) {
             if (partial < 0)
                 ++errors;
             ++i;
             continue;
         }
         discarded += i;
-        out.push_back(pending.mid(i, length));
+        out.push_back(std::move(candidate));
         ++frames;
         pending.remove(0, i + length);
         i = 0;
@@ -262,7 +277,8 @@ std::vector<Row> Decoder::decode(const Bytes& raw, double host, const Profile* c
                 out.push_back(std::move(r));
             } else {
                 // X1 合并不重复 ID，遇到重复的节点才发出上一组。mHandPro 每帧带上另一手的前值。
-                if (model == SuitType::DreamsCapX1 && (last.present & r.present)) {
+                if ((model == SuitType::DreamsCapX1 || model == SuitType::VDSuit) &&
+                    (last.present & r.present)) {
                     out.push_back(last);
                     last.present = 0;
                 }

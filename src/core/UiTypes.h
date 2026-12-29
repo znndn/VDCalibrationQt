@@ -30,12 +30,9 @@ enum class PrivilegeLevel {
 
 inline QStringList suitTypeDisplayNames() {
     return {
-        QStringLiteral("VDSuit (不可用)"),
-        QStringLiteral("VDSuitMini Flex (不可用)"),
-        QStringLiteral("VDSuitFull"),
-        QStringLiteral("mHandPro"),
-        QStringLiteral("DreamsCapX1"),
-        QStringLiteral("VDSuitMini Core (不可用)"),
+        QStringLiteral("X1 Link"),     QStringLiteral("VDSuitMini Flex (不可用)"),
+        QStringLiteral("VDSuitFull"),  QStringLiteral("mHandPro"),
+        QStringLiteral("DreamsCapX1"), QStringLiteral("VDSuitMini Core (不可用)"),
     };
 }
 
@@ -45,32 +42,21 @@ inline QStringList mockBodyNodeList(SuitType suit) {
     case SuitType::VDSuitFull:
     case SuitType::DreamsCapX1:
         return {
-            QStringLiteral("0 【腰部】"),
-            QStringLiteral("1 【背部】"),
-            QStringLiteral("2 【头部】"),
-            QStringLiteral("3 【右大臂】"),
-            QStringLiteral("4 【右前臂】"),
-            QStringLiteral("5 【右手掌】"),
-            QStringLiteral("6 【左大臂】"),
-            QStringLiteral("7 【左前臂】"),
-            QStringLiteral("8 【左手掌】"),
-            QStringLiteral("9 【右大腿】"),
-            QStringLiteral("10 【右小腿】"),
-            QStringLiteral("11 【右脚背】"),
-            QStringLiteral("12 【左大腿】"),
-            QStringLiteral("13 【左小腿】"),
-            QStringLiteral("14 【左脚背】"),
-            QStringLiteral("15 【右肩】"),
+            QStringLiteral("0 【腰部】"),    QStringLiteral("1 【背部】"),
+            QStringLiteral("2 【头部】"),    QStringLiteral("3 【右大臂】"),
+            QStringLiteral("4 【右前臂】"),  QStringLiteral("5 【右手掌】"),
+            QStringLiteral("6 【左大臂】"),  QStringLiteral("7 【左前臂】"),
+            QStringLiteral("8 【左手掌】"),  QStringLiteral("9 【右大腿】"),
+            QStringLiteral("10 【右小腿】"), QStringLiteral("11 【右脚背】"),
+            QStringLiteral("12 【左大腿】"), QStringLiteral("13 【左小腿】"),
+            QStringLiteral("14 【左脚背】"), QStringLiteral("15 【右肩】"),
             QStringLiteral("16 【左肩】"),
         };
     case SuitType::VDSuitMiniFlex:
         return {
-            QStringLiteral("1 【背部】"),
-            QStringLiteral("3 【右大臂】"),
-            QStringLiteral("4 【右前臂】"),
-            QStringLiteral("5 【右手掌】"),
-            QStringLiteral("6 【左大臂】"),
-            QStringLiteral("7 【左前臂】"),
+            QStringLiteral("1 【背部】"),   QStringLiteral("3 【右大臂】"),
+            QStringLiteral("4 【右前臂】"), QStringLiteral("5 【右手掌】"),
+            QStringLiteral("6 【左大臂】"), QStringLiteral("7 【左前臂】"),
             QStringLiteral("8 【左手掌】"),
         };
     case SuitType::mHandPro:
@@ -84,4 +70,4 @@ inline QStringList mockBodyNodeList(SuitType suit) {
     return {};
 }
 
-}  // namespace vd
+} // namespace vd

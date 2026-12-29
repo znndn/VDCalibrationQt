@@ -11,8 +11,11 @@ struct Profile {
 };
 struct Parser {
     Bytes pending;
+    int fullHandTimeAddress = -1;
     qint64 errors = 0, discarded = 0, frames = 0;
-    QList<Bytes> feed(const Bytes& chunk);
+    // Full v3 参数应答在还原载荷后校验。连续上送帧则直接校验线上字节。
+    QList<Bytes> feed(const Bytes& chunk, const Profile* replyCodec = nullptr,
+                      SuitType model = SuitType::VDSuitFull);
 };
 int signedWord(quint16 w);
 Bytes be(quint32 value, int count);

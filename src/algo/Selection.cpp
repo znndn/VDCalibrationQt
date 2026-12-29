@@ -16,6 +16,15 @@ Selector::Selector(const Session& s) {
     initial = s.task == "repairAcc" ? 100 : 200;
     out.goal = s.task == "repairAcc" ? 6 : 24;
     sigma.resize(s.nodes.size());
+    if (s.task == "detectStatic") {
+        window = 20;
+        initial = 0;
+        out.goal = 6;
+        for (auto& a : sigma)
+            a = {.02, .02, .02, .002, .002, .002};
+    }
+    if (s.task == "detectDynamic")
+        window = 10;
     mean = sigma;
 }
 bool Selector::still(const Row& r) const {
@@ -27,7 +36,7 @@ bool Selector::still(const Row& r) const {
                 if (std::abs(prev.samples[i][j] - r.samples[i][j]) <
                     3 * std::sqrt(2.) * sigma[i][j])
                     ++good[j / 3];
-    double limit = .9 * 3 * sigma.size() * history.size() - 1;
+    double limit = (meta.task == "detectStatic" ? .95 : .9) * 3 * sigma.size() * history.size() - 1;
     return good[0] >= limit && good[1] >= limit;
 }
 bool Selector::magnetMoving() const {
@@ -101,6 +110,13 @@ void Selector::add(const Batch& b) {
     if (dynamic && end - begin > window)
         begin = end - window;
     int n = int(end - begin);
+    if (meta.task == "basic" || meta.task == "view") {
+        std::fill(out.mask.end() - n, out.mask.end(), 1);
+        out.accepted += n;
+        if (meta.task == "basic")
+            out.done = ++elapsed >= 120;
+        return;
+    }
     for (auto it = begin; it != end; ++it)
         for (int id : meta.nodes)
             if (!(it->present & (1u << id))) {
@@ -109,7 +125,23 @@ void Selector::add(const Batch& b) {
                 return;
             }
     bool accept = false;
-    if (mag) {
+    if (meta.task == "detectStatic") {
+        if (++elapsed > window && std::all_of(begin, end, [this](auto& r) { return still(r); }))
+            accept = takeFace(b.rows.back());
+        else
+            out.message = "请静置，等待单面完成";
+        history.insert(history.end(), begin, end);
+    } else if (meta.task == "detectDynamic") {
+        out.done = b.t >= 15;
+        out.message = b.t <= 5 ? "准备旋转" : "请平稳旋转 2 至 3 圈";
+        if (b.t > 5) {
+            elapsed += n;
+            history.insert(history.end(), begin, end);
+            while (int(history.size()) > window)
+                history.pop_front();
+            accept = elapsed > window && magnetMoving();
+        }
+    } else if (mag) {
         history.insert(history.end(), begin, end);
         int limit = repair && meta.options["gym"].toBool() ? 85 : 35;
         out.done = b.t > limit;

@@ -1,0 +1,27 @@
+#pragma once
+#include "protocol/Parameters.h"
+namespace vd {
+// MATLAB v5 / v7（非 HDF5）。数值按 MATLAB 列主序，cell 和标量 struct 不丢字段。
+struct MatValue {
+    int rows = 0, cols = 0;
+    QList<double> data;
+    QList<MatValue> cells;
+    QMap<QString, MatValue> fields;
+    QString text;
+    double scalar() const;
+};
+using MatFile = QMap<QString, MatValue>;
+MatFile readMat(const QString& path);
+void writeMat(const QString& path, const MatFile& values);
+Session importRecording(const MatFile& file, SuitType model, double hz, QString mode);
+MatFile exportRecording(const Session& s, int chunkSize = 500);
+struct LegacyParams {
+    ValuesById values;
+    QList<int> nodes;
+    int need = 0;
+    QMap<int, int> available;
+    QMap<int, std::array<double, 3>> motors;
+};
+LegacyParams importParams(const MatFile& file);
+MatFile exportParams(const Session& s, const Analysis& analysis);
+} // namespace vd

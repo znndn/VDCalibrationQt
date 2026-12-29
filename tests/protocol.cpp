@@ -17,6 +17,26 @@ int main() {
         require(profile.scramble(profile.scramble(f, SuitType::VDSuitFull, false),
                                  SuitType::VDSuitFull, true) == f,
                 "codec");
+        auto plain = command(false, 1, 0xd1, Bytes(57, 1));
+        auto coded = command(false, 1, 0xd1, Bytes(57, 1), &profile);
+        coded.back() = plain.back();
+        Parser replies;
+        auto damaged = coded;
+        damaged.back() ^= 1;
+        require(replies.feed(damaged + coded.first(7), &profile).isEmpty() &&
+                    replies.feed(coded.sliced(7), &profile) == QList<Bytes>{plain} &&
+                    replies.errors > 0,
+                "control response checksum");
+        auto handTime = command(false, 5, 0xd3, Bytes(25, 1));
+        handTime[3] = 20;
+        handTime.back() = char(quint8(handTime.back()) - 10);
+        Parser timeReplies;
+        timeReplies.fullHandTimeAddress = 5;
+        require(timeReplies.feed(handTime.first(26)).isEmpty() &&
+                    timeReplies.feed(handTime.sliced(26)) == QList<Bytes>{handTime},
+                "Full 6-node D3");
+        timeReplies.fullHandTimeAddress = 8;
+        require(timeReplies.feed(handTime).isEmpty(), "unrelated D3");
         Session s;
         s.nodes = {1, 4};
         Decoder d(s);
@@ -45,6 +65,13 @@ int main() {
         auto body = command(false, 255, 0x86, Bytes::fromHex("01000001") + Bytes(340, 0));
         auto merged = x1.decode(body + handFrame + body, 0, nullptr);
         require(merged.size() == 1 && merged[0].present == ((1 << 17) + 33), "X1");
+        s.model = SuitType::VDSuit;
+        s.nodes = expand(s.model, {0, 5, 8});
+        Decoder link(s);
+        auto linkRows = link.decode(body + body, 0, nullptr);
+        require(s.nodes.size() == 3 && nodeCount(s.model) == 17 && linkRows.size() == 1 &&
+                    linkRows[0].present == 1,
+                "X1 Link");
     } catch (std::exception& e) {
         std::cerr << e.what();
         return 1;

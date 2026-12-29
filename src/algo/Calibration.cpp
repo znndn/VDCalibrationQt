@@ -1,4 +1,5 @@
 #include "algo/Calibration.h"
+#include "algo/Diagnostics.h"
 #include "algo/Motion.h"
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
@@ -175,6 +176,8 @@ Fit gyro(const GyroData& d) {
     return f;
 }
 Analysis analyze(const Session& s) {
+    if (s.task == "basic" || s.task == "detectStatic" || s.task == "detectDynamic")
+        return diagnose(s);
     if (s.task == "angle" || s.task == "motor")
         return analyzeMotion(s);
     Analysis a;
