@@ -107,6 +107,10 @@ if isfile(fullfile(p,'gyro-grid.source.csv'))
     grid=readmatrix(fullfile(p,'gyro-grid.source.csv'));
     export_matrix('gyro-grid','result',gyro_grid(grid))
 end
+if isfile(fullfile(p,'parameter-grid.source.csv'))
+    d=readmatrix(fullfile(p,'parameter-grid.source.csv'));
+    export_matrix('parameter-grid','grade',original_parameter_check(d))
+end
 if isfile(fullfile(p,'chunks.mat'))
     [data,meta]=loadSaveAllData(fullfile(p,'chunks.mat'));
     assert(meta.MatNumber>1)

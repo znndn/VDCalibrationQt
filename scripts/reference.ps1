@@ -164,6 +164,26 @@ end
 end
 "@
 [IO.File]::WriteAllText("$work\original_diagnose.m",$detect,$utf8)
+$cc=Get-OriginalBlock 'function cc_bad_mini(' 'function startDetectButton_Callback('
+$checks=Get-OriginalBlock 'for zz=useNode' 'VDWap.Close();' $cc
+$checks=$checks.Replace('[CalibrationParam,CalibrationStatus]=VDWap.ReadCalibrationRaw(zz);','CalibrationStatus=1;')
+if($checks -match 'VDWap\.(?!NodesRightHand|NodesLeftHand)|\b(figure|save|system|serialport|fopen)\b'){
+    throw 'Unexpected I/O in parameter check'
+}
+$grade=@"
+function bad=original_parameter_check(raw)
+VDWap=struct('NodesRightHand',5,'NodesLeftHand',8);
+bad=zeros(size(raw,1),3);
+for k=1:size(raw,1)
+    useNode=1+4*raw(k,1); Node=useNode;
+    CalibrationParam=repmat(raw(k,2:end),1,3);
+    acc_bad=[];gyr_bad=[];mag_bad=[];
+    $checks
+    bad(k,:)=[~isempty(acc_bad),~isempty(gyr_bad),~isempty(mag_bad)];
+end
+end
+"@
+[IO.File]::WriteAllText("$work\original_parameter_check.m",$grade,$utf8)
 # Recover old-GYR compensation and plotting statistics without reading a device.
 $motorStop=Get-OriginalBlock 'function MotorStopButton_Callback(' 'function MotorIDEdit_Callback('
 $apply=Get-OriginalBlock 'if CalibrationStatus==1' 'VDWap.Close();' $motorStop

@@ -1,8 +1,10 @@
 #include "core/Legacy.h"
+#include "algo/Diagnostics.h"
 #include "algo/Motion.h"
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QTextStream>
 #include <QtEndian>
 #include <cmath>
 #include <cstring>
@@ -534,11 +536,16 @@ LegacyParams importParams(const MatFile& values) {
     LegacyParams result;
     auto m = root.value("CanAll").fields;
     auto need = m.value("need").data;
+    require(need.empty() ||
+                (need.size() == 4 && std::all_of(need.cbegin(), need.cend(),
+                                                 [](double x) { return x == 0 || x == 1; })),
+            "CanAll.need 应为四个布尔开关");
     for (int i = 0; i < 4; ++i)
         if (need.value(i) != 0)
             result.need |= 1 << i;
     for (double id : m.value("node").data) {
-        require(id >= 0 && id < 31 && id == int(id), "节点 ID 异常");
+        require(id >= 0 && id < 31 && id == int(id) && !result.nodes.contains(int(id)),
+                "节点 ID 异常或重复");
         result.nodes << int(id);
     }
     for (int j = 0; j < 4; ++j) {
@@ -561,54 +568,140 @@ LegacyParams importParams(const MatFile& values) {
     auto params = root.value("MotorParam").cells;
     require(ids.size() == params.size(), "MotorList 和 MotorParam 数量不一致");
     for (int i = 0; i < ids.size(); ++i) {
+        const int id = integer(ids[i], 0, std::numeric_limits<int>::max());
+        require(!result.motors.contains(id), "MotorList 电机编号重复");
+        if (params[i].fields.contains("MotorID"))
+            require(params[i].fields["MotorID"].scalar() == id,
+                    "MotorParam 电机编号与 MotorList 不一致");
+        auto& motor = result.motors[id];
         int j = 0;
         for (auto k : {"Speed8000", "Speed24000", "Speed36000"}) {
             auto field = params[i].fields.value(k).fields;
             if (field.contains("MotorSpeed") && field.contains("CirclesNum"))
-                result.motors[int(ids[i])][j] =
+                motor[j] =
                     measuredMotorSpeed(field["MotorSpeed"].scalar(), field["CirclesNum"].scalar());
             ++j;
         }
     }
     return result;
 }
-MatFile exportParams(const Session& s, const Analysis& analysis) {
+QString describeParams(const LegacyParams& data, SuitType model) {
+    QString text;
+    QTextStream out(&text);
+    out.setRealNumberPrecision(12);
+    out << "参数节点 " << data.values.size() << "   根节点 " << data.nodes.size()
+        << "   CanAll.need 掩码 " << data.need << "   电机 " << data.motors.size() << '\n';
+    const auto right = hand(model, false), left = hand(model, true);
+    const QStringList groups{"ACC", "GYR", "MAG", "时间"};
+    const QStringList grades{"原版未标异常", "单位参数，可能未校准", "原版判异常"};
+    auto ids = data.values.keys();
+    for (int id : data.nodes)
+        if (!ids.contains(id))
+            ids << id;
+    std::sort(ids.begin(), ids.end());
+    for (int id : ids) {
+        const bool isHand = right.contains(id) || left.contains(id);
+        out << "\n节点 " << id;
+        if (id >= nodeCount(model))
+            out << "   超出当前机型编号范围，请核对机型";
+        out << '\n';
+        const auto& p = data.values.value(id);
+        for (int kind = 0; kind < 4; ++kind) {
+            out << "  " << groups[kind] << "  ";
+            if (!(data.available.value(id) & (1 << kind)))
+                out << "未提供";
+            else if (kind == 3)
+                out << p.time;
+            else {
+                const auto& values = p.raw[kind];
+                out << grades[parameterGrade(values, kind, isHand)] << "   ";
+                for (auto v : values)
+                    out << v << "  ";
+            }
+            out << '\n';
+        }
+    }
+    for (auto it = data.motors.cbegin(); it != data.motors.cend(); ++it) {
+        out << "\n电机 " << it.key() << "   8000 / 24000 / 36000 rad/s";
+        for (double v : it.value()) {
+            if (v > 0)
+                out << "   " << v;
+            else
+                out << "   不可用";
+        }
+        out << '\n';
+    }
+    return text;
+}
+MatFile exportParams(const Session& s, const Analysis& analysis, MatFile previous) {
+    s.check();
     require(analysis.complete(s), "记录或拟合不完整，不能导出参数");
-    require(!analysis.results.empty() && !s.task.startsWith("repair"),
+    require(s.task == "acc" || s.task == "mag" || s.task == "gyroCombined" || gyroSlot(s.task) >= 0,
             "无可导出的出厂系数，修复增量不能单独下发");
-    MatValue root, can;
-    root.rows = root.cols = can.rows = can.cols = 1;
+    require(!s.options["correctMagStride"].toBool(), "按布局选样仅供诊断，不能导出参数");
+    require(analysis.results.size() == size_t(s.nodes.size()) &&
+                analysis.selection.mask.size() == size_t(s.size()),
+            "节点或选样结果不完整");
+    if (!previous.empty())
+        importParams(previous);
+    auto& root = previous["CalibrationParam"];
+    if (root.fields.empty())
+        root = structure();
+    const QJsonObject origin{{"model", int(s.model)},
+                             {"synthetic", s.options["synthetic"].toBool()},
+                             {"device", s.options["device"].toString()}};
+    if (root.fields.contains("VDQtOrigin"))
+        require(json(root.fields["VDQtOrigin"].text.toUtf8()) == origin,
+                "参数来源的机型、设备或合成标记不一致");
+    root.fields["VDQtOrigin"] =
+        textValue(QString::fromUtf8(QJsonDocument(origin).toJson(QJsonDocument::Compact)));
+    auto& can = root.fields["CanAll"];
+    if (can.fields.empty())
+        can = structure();
     auto& fields = can.fields;
     int n = nodeCount(s.model);
     for (auto key : {"a", "g", "m", "t"}) {
         auto& a = fields[key];
-        a.rows = n;
+        require(a.data.empty() && a.fields.empty() && a.text.isEmpty() && a.cells.size() <= 31,
+                "CanAll 参数项应为按硬件编号索引的 cell");
+        // Empty cells at indices above a smaller model's last ID occur in the
+        // original 27-slot preallocation. Never drop populated cells.
+        for (qsizetype i = n; i < a.cells.size(); ++i)
+            require(a.cells[i].data.isEmpty(), "旧文件含其他机型的参数");
+        a.arrayClass = 1;
+        a.rows = std::max(n, int(a.cells.size()));
         a.cols = 1;
-        a.cells.resize(n);
+        a.cells.resize(a.rows);
     }
-    auto& need = fields["need"];
-    need.rows = 1;
-    need.cols = 4;
-    need.data.resize(4);
-    auto& ids = fields["node"];
-    ids.rows = 1;
+    // Keep parameter storage separate from the most recent operation's flags.
+    // A diagnostic MAG export must not become a pending factory write in MATLAB.
+    auto need = numeric(1, 4);
     int kind = s.task == "acc" ? 0 : s.task == "mag" ? 2 : 1;
-    need.data[kind] = 1;
-    for (auto& result : analysis.results) {
+    const bool time = kind == 1 && s.options["time"].toBool(s.task == "static");
+    if (kind != 2)
+        need.data[kind] = 1;
+    need.data[3] = time;
+    MatValue ids;
+    ids.rows = 1;
+    int index = 0;
+    for (const auto& result : analysis.results) {
+        require(result.id == s.nodes.at(index++), "结果节点与当前会话不一致");
         if (result.id <= (s.model == SuitType::mHandPro ? 1 : 16))
             ids.data << result.id;
-        auto& v = fields[QStringList{"a", "g", "m"}[kind]].cells[result.id];
-        v.rows = 1;
-        v.cols = 9;
-        for (auto x : result.fit.params())
-            v.data << x;
-        if (kind == 1 && s.options["time"].toBool(s.task == "static")) {
+        auto v = numeric(1, 9);
+        const auto p = result.fit.params();
+        require(std::all_of(p.begin(), p.end(), [](double x) { return std::isfinite(x); }),
+                "导出参数无效");
+        std::copy(p.begin(), p.end(), v.data.begin());
+        fields[QStringList{"a", "g", "m"}[kind]].cells[result.id] = std::move(v);
+        if (time) {
+            require(std::isfinite(result.fit.rate) && result.fit.rate > 0, "时间比例无效");
             fields["t"].cells[result.id] = scalar(result.fit.rate);
-            need.data[3] = 1;
         }
     }
     ids.cols = int(ids.data.size());
-    root.fields["CanAll"] = can;
-    return {{"CalibrationParam", root}};
+    fields["need"] = std::move(need);
+    fields["node"] = std::move(ids);
+    return previous;
 }
 } // namespace vd

@@ -50,12 +50,34 @@ int main(int argc, char** argv) {
         require(args.size() >= 3, "vdtool example DIR | replay FILE DIR | mag-stride FILE NEW_DIR "
                                   "| compare DIR MATLAB_RESULTS | combine NEW_DIR [--time] "
                                   "[--motor MAT ID] SEGMENT.vdr ... | export-recording VDR MAT "
-                                  "| convert MAT [MODEL HZ MODE] VDR");
+                                  "| convert MAT [MODEL HZ MODE] VDR | export-params NEW.mat "
+                                  "[--base PREVIOUS.mat] RECORDING... | inspect-params MAT MODEL");
         auto action = args[1];
         QString path = args[2];
         if (action == "combine") {
             combine(args, out);
-        } else if (action == "params") {
+        } else if (action == "inspect-params" && args.size() == 4) {
+            bool ok = false;
+            auto model = SuitType(args[3].toInt(&ok));
+            require(ok, "机型编号无效");
+            out << describeParams(importParams(readMat(path)), model);
+        } else if (action == "export-params" && args.size() >= 4) {
+            MatFile previous;
+            int first = 3;
+            if (args[3] == "--base") {
+                require(args.size() >= 6, "请选择已有 MAT 和需要追加的记录");
+                previous = readMat(args[4]);
+                first = 5;
+            }
+            for (int i = first; i < args.size(); ++i) {
+                auto s = Session::load(args[i]);
+                previous = exportParams(s, analyze(s), std::move(previous));
+            }
+            auto data = importParams(previous);
+            writeMat(path, previous);
+            out << "values=" << data.values.size() << " need=" << data.need
+                << " motors=" << data.motors.size() << "\n";
+        } else if (action == "params" && args.size() <= 4) {
             auto file = readMat(path);
             auto data = importParams(file);
             out << "nodes=" << data.nodes.size() << " values=" << data.values.size()
@@ -64,7 +86,8 @@ int main(int argc, char** argv) {
                 writeMat(args[3], file);
                 auto r = importParams(readMat(args[3]));
                 require(r.values == data.values && r.motors == data.motors &&
-                            r.nodes == data.nodes && r.need == data.need,
+                            r.available == data.available && r.nodes == data.nodes &&
+                            r.need == data.need,
                         "MAT 参数往返失败");
             }
         } else if (action == "export-recording" && args.size() == 4) {

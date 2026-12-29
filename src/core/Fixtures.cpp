@@ -1,4 +1,5 @@
 #include "core/Fixtures.h"
+#include "algo/Diagnostics.h"
 #include "algo/Motion.h"
 #include "core/Legacy.h"
 #include "core/Report.h"
@@ -8,6 +9,27 @@
 #include <numbers>
 
 namespace vd {
+static void parameterGrid(const QDir& directory) {
+    Matrix raw(216, 10), flags(216, 3);
+    int i = 0;
+    for (bool glove : {false, true})
+        for (double bias : {0., .001})
+            for (double diagonal : {.5, .91, 1., 1.1, 1.49, 1.5})
+                for (double cross : {-.25, -.2, -.1, -.099, 0., .099, .1, .2, .25}) {
+                    Nine p = identity;
+                    p[0] = bias;
+                    p[4] = diagonal;
+                    p[8] = cross;
+                    raw(i, 0) = glove;
+                    for (int j = 0; j < 9; ++j)
+                        raw(i, j + 1) = p[j];
+                    for (int kind = 0; kind < 3; ++kind)
+                        flags(i, kind) = parameterGrade(p, kind, glove) != 0;
+                    ++i;
+                }
+    saveFile(directory.filePath("parameter-grid.source.csv"), csv(raw));
+    saveFile(directory.filePath("parameter-grid.grade.csv"), csv(flags));
+}
 // Exercise every nonempty subset of the three speeds and rest, with nonzero
 // independent clock origins, unequal sample counts and off-axis perturbations.
 static void gyroGrid(const QDir& directory) {
@@ -81,6 +103,7 @@ Session motorExample(int turns, double scale) {
 void interoperabilityExamples(const QString& path) {
     QDir directory(path);
     gyroGrid(directory);
+    parameterGrid(directory);
     for (auto model :
          {SuitType::VDSuit, SuitType::VDSuitFull, SuitType::mHandPro, SuitType::DreamsCapX1}) {
         auto ids = model == SuitType::mHandPro ? QList<int>{0, 1} : QList<int>{1, 5, 8};

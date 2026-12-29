@@ -29,6 +29,7 @@ if(!$Recording){
         if($LASTEXITCODE){throw "MAT conversion failed: $LASTEXITCODE ($dir)"}
     }
     Invoke-OfflineTool params "$dir\matlab\params-v7.mat" "$round\params-qt.mat"
+    Invoke-OfflineTool export-params "$round\combined.mat" --base "$dir\matlab\params-v7.mat" "$dir\cpp\acc.vdr" "$dir\cpp\gyroCombined.vdr" "$dir\cpp\mag.vdr"
     Invoke-OfflineTool convert "$dir\matlab\chunks-v7.mat" "$round\v7.vdr"
     Invoke-OfflineTool convert "$dir\matlab\chunks-v6.mat" 2 100 qua "$round\v6.vdr"
     foreach ($version in @("v6","v7")){

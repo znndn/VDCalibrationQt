@@ -97,6 +97,33 @@ int main() {
                     p.values[4].raw[0] == a.results.back().fit.params(),
                 "CanAll");
         auto values = readMat(path);
+        auto stat = example("static");
+        auto gyro = exportParams(stat, analyze(stat), values);
+        auto parsed = importParams(gyro);
+        require(parsed.need == 10 && parsed.available[1] == 11 &&
+                    parsed.values[1].raw[0] == p.values[1].raw[0] && parsed.values[1].time != 1. &&
+                    importParams(values).need == 1,
+                "keep old ACC, add GYR/time, original unmodified");
+        auto magnet = example("mag");
+        auto review = exportParams(magnet, analyze(magnet), gyro);
+        writeMat(d.filePath("review.mat"), review);
+        auto all = importParams(readMat(d.filePath("review.mat")));
+        require(all.need == 0 && all.available[1] == 15 &&
+                    all.values[1].time == parsed.values[1].time &&
+                    all.values[1].raw[1] == parsed.values[1].raw[1],
+                "MAG must not become a pending write");
+        magnet.options["correctMagStride"] = true;
+        reject([&] { exportParams(magnet, analyze(magnet), gyro); }, "diagnostic MAG exported");
+        stat.options["device"] = "different";
+        reject([&] { exportParams(stat, analyze(stat), gyro); }, "mixed device parameter file");
+        auto incorrect = values;
+        incorrect["CalibrationParam"].fields["CanAll"].fields["need"].data[0] = .5;
+        reject([&] { importParams(incorrect); }, "fractional need flag");
+        auto repaired = example("repairGyr");
+        reject([&] { exportParams(repaired, analyze(repaired), gyro); }, "repair delta exported");
+        auto text = describeParams(all, SuitType::VDSuitFull);
+        require(text.contains("节点 1") && text.contains("MAG") && text.contains("时间"),
+                "param report");
         auto& root = values["CalibrationParam"].fields;
         root["MotorList"].data = {7};
         MatValue entry;
@@ -111,6 +138,18 @@ int main() {
         root["MotorParam"].cells = {entry};
         auto measured = importParams(values).motors.value(7);
         require(measured == std::array<double, 3>{.52, 0, .52}, "five-turn MAT speed");
+        auto withMotor = exportParams(full, a, values);
+        require(importParams(withMotor).motors[7] == measured, "motor table discarded");
+        auto wrongMotor = values;
+        wrongMotor["CalibrationParam"].fields["MotorList"].data = {7.2};
+        reject([&] { importParams(wrongMotor); }, "fractional motor ID");
+        wrongMotor = values;
+        wrongMotor["CalibrationParam"].fields["MotorList"].data = {7, 7};
+        wrongMotor["CalibrationParam"].fields["MotorParam"].cells = {entry, entry};
+        reject([&] { importParams(wrongMotor); }, "duplicate motor ID");
+        wrongMotor = values;
+        wrongMotor["CalibrationParam"].fields["MotorParam"].cells[0].fields["MotorID"].data = {8};
+        reject([&] { importParams(wrongMotor); }, "mismatched motor ID");
         GyroSegments sources{};
         sources[0] = std::make_shared<Session>(example("gyr8000"));
         require(!joinGyro(sources, false, measured, 7).options["measured"].toBool(),

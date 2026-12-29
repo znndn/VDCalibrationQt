@@ -29,5 +29,6 @@ struct LegacyParams {
     QMap<int, std::array<double, 3>> motors;
 };
 LegacyParams importParams(const MatFile& file);
-MatFile exportParams(const Session& s, const Analysis& analysis);
+QString describeParams(const LegacyParams& data, SuitType model);
+MatFile exportParams(const Session& s, const Analysis& analysis, MatFile previous = {});
 } // namespace vd

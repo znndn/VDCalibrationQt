@@ -49,6 +49,21 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
             offline(file);
     });
     auto demo = menu->addAction("ACC 示例", this, [this] { offline({}); });
+    menu->addAction("追加本次参数到已有 MAT 副本…", this, [this] {
+        if (!session || !analysis || busy)
+            return;
+        auto base =
+            QFileDialog::getOpenFileName(&window, "选择同一套设备的原参数文件", {}, "MAT (*.mat)");
+        if (base.isEmpty())
+            return;
+        auto dest = QFileDialog::getSaveFileName(&window, "另存新文件，保留其他参数和电机表", {},
+                                                 "MAT (*.mat)");
+        if (dest.isEmpty())
+            return;
+        run([s = session, a = analysis, base,
+             dest] { writeMat(dest, exportParams(*s, *a, readMat(base))); },
+            [this, dest] { log("已另存参数副本，原文件未改动   " + dest); });
+    });
     menu->addAction("导入旧记录或参数 MAT…", this, [this] {
         if (!previewAllowed())
             return;
@@ -72,21 +87,7 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
                 auto id = widget<QLineEdit>("motorIdEdit")->text().toInt();
                 measured = params.motors.value(id);
                 measuredId = id;
-                QString report = QString("载入 %1 个参数节点，CanAll.need 掩码 %2，电机数 %3\n")
-                                     .arg(params.values.size())
-                                     .arg(params.need)
-                                     .arg(params.motors.size());
-                for (auto i : params.nodes) {
-                    report += QString("节点 %1，已有项 %2\n").arg(i).arg(params.available.value(i));
-                    for (int j = 0; j < 3; ++j)
-                        if (params.available[i] & (1 << j)) {
-                            for (auto v : params.values[i].raw[j])
-                                report += QString::number(v, 'g', 10) + "  ";
-                            report += "\n";
-                        }
-                    if (params.available[i] & 8)
-                        report += QString("时间 %1\n").arg(params.values[i].time, 0, 'g', 12);
-                }
+                const QString report = describeParams(params, model);
                 if (source != Source::Replay)
                     preview();
                 window.setViewState(ViewState::Calibration);

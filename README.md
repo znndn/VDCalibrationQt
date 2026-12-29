@@ -50,6 +50,9 @@ $run = Join-Path $PWD ('local\demo-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
 & "$bin\vdtool.exe" mag-stride "$run\examples\repairMag.vdr" "$run\repair"
 & "$bin\vdtool.exe" export-recording "$run\examples\repairAcc.vdr" "$run\repairAcc.mat"
 & "$bin\vdtool.exe" convert "$run\repairAcc.mat" "$run\roundtrip.vdr"
+& "$bin\vdtool.exe" export-params "$run\acc.mat" "$run\examples\acc.vdr"
+& "$bin\vdtool.exe" export-params "$run\combined.mat" --base "$run\acc.mat" "$run\examples\gyroCombined.vdr"
+& "$bin\vdtool.exe" inspect-params "$run\combined.mat" 2
 & "$bin\VDCalibrationQt.exe"
 ~~~
 
@@ -64,6 +67,8 @@ $run = Join-Path $PWD ('local\demo-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
 原版文件没有附加字段，需手动指定，例如 `vdtool convert old.mat 2 100 qua new.vdr`。机型为 0、2、3、4，布局为 before、after、qua。优先按相同主机时刻分批，时间不可靠或只有 10 列时逐行估算。原版文件缺失的批次、真实在线掩码和停止前尚未写出的尾块无法凭空还原。
 
 当前支持小端 MAT v5、v6 和压缩 v7，限二维实数数组、字符、cell 和标量结构体。参数另存保留数值类别、逻辑类型、空单元格及中文。文件上限 512 MiB，单矩阵上限 6400 万元素。HDF5 v7.3 请在 MATLAB 中另存为 -v7。
+
+`export-params` 按输入顺序把完整求解结果更新到新文件。`--base` 可继承同一设备的旧 MAT，GUI 也可选“追加本次参数到已有 MAT 副本…”。保留未选节点、未更新项和旧电机表。CanAll.node 和 need 反映最后一次操作，出厂 MAG 只存分析值并清空待写标志。修复增量、磁场布局诊断和未完成求解不生成出厂参数文件。带 VDQtOrigin 的参数将检查机型、设备和合成标记，旧文件无法验证缺失的来源信息。旧 MATLAB 的 `CanAll.need` 会被用于选择写入项目，合成文件只用于离线试验，不能作为生产参数。
 
 ## 隔离 MATLAB 对照
 
