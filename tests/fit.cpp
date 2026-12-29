@@ -18,6 +18,17 @@ int main() {
         require((f.w * test + f.bias - Vec(0, 9.8, 0)).norm() < .002, "独立方向三轴误差");
         auto v = example("acc", 1);
         require(analyze(v).selection.accepted == 1199, "逐帧计数");
+        auto flat = example("acc");
+        for (auto& batch : flat.batches)
+            for (auto& row : batch.rows)
+                for (auto& sample : row.samples)
+                    std::fill_n(sample.begin(), 6, 1.);
+        auto none = selectSamples(flat);
+        require(none.initialized == 201 && !none.done && !none.accepted,
+                "strict zero sigma gate or initialization count changed");
+        require(selectSamples(example("repairAcc")).accepted == 897 &&
+                    selectSamples(example("static")).accepted == 1002,
+                "six-face final batch vs stationary row cutoff");
         try {
             sphere(Matrix::Ones(40, 3));
             return 2;
