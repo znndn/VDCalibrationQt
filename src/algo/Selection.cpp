@@ -191,10 +191,16 @@ Selection selectSamples(const Session& s) {
     for (auto& b : s.batches)
         selector.add(b);
     auto result = selector.result();
-    const auto stats = s.options["capture"].toObject();
-    if (stats["incomplete"].toBool() || stats["errors"].toInteger() > 0 ||
-        stats["gaps"].toInteger() > 0)
+    if (!s.captureOk()) {
         ++result.missing;
+        result.done = false;
+        result.message = "采集中断、帧错误或缺帧，仅供诊断";
+    }
     return result;
+}
+bool replayComplete(const Session& s, const Selection& selection) {
+    const bool manual = s.task == "view" || s.task == "motor" || s.task == "angle";
+    return s.captureOk() && !selection.missing && selection.accepted > 0 &&
+           (manual || selection.done);
 }
 } // namespace vd

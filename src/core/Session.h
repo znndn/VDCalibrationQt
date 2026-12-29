@@ -27,6 +27,7 @@ struct Session {
     QJsonObject options;
     std::vector<Batch> batches;
     qsizetype size() const;
+    bool captureOk() const;
     void check() const;
     void save(const QString& path) const;
     static Session load(const QString& path);

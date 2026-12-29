@@ -76,8 +76,7 @@ Analysis diagnose(const Session& s) {
     a.selection = selectSamples(s);
     auto& sel = a.selection;
     require(sel.accepted >= 4, "数据不足，检查静置、磁场变化和节点");
-    if (s.task != "basic" && !sel.done)
-        a.warnings << "未达到检测结束条件，仅作参考";
+    require(replayComplete(s, sel), "检测未完成、采集中断或缺帧，无法给出等级");
     quint32 online = 0;
     for (auto& b : s.batches)
         for (auto& r : b.rows)

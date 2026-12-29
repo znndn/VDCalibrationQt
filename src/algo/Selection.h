@@ -28,4 +28,5 @@ class Selector {
     std::vector<std::array<double, 3>> centers;
 };
 Selection selectSamples(const Session& s);
+bool replayComplete(const Session& s, const Selection& selection);
 } // namespace vd

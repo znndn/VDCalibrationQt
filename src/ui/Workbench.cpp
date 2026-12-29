@@ -388,7 +388,8 @@ bool Workbench::replayTest(const QString& path, const QString& dir) {
         analysis = std::make_shared<Analysis>(analyze(*session));
         showSession();
         QApplication::processEvents();
-        require(!analysis->results.empty() && ui.axes2Placeholder->hasData() &&
+        require(replayComplete(*session, analysis->selection) && !analysis->results.empty() &&
+                    ui.axes2Placeholder->hasData() &&
                     ui.showEdit->toPlainText().contains(
                         QString::number(analysis->results.front().fit.bias.x(), 'g', 10)),
                 "回放界面未显示计算结果");

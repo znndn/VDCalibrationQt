@@ -104,6 +104,7 @@ if(BUILD_TESTING)
     endfunction()
     vd_test(session)
     vd_test(recording)
+    vd_test(recording_recovery)
     add_test(NAME smoke COMMAND VDCalibrationQt --smoke-test)
     set_tests_properties(smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

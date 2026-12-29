@@ -349,6 +349,7 @@ LegacyParams importParams(const MatFile& values) {
     return result;
 }
 MatFile exportParams(const Session& s, const Analysis& analysis) {
+    require(replayComplete(s, analysis.selection), "记录不完整，不能导出参数");
     require(!analysis.results.empty() && !s.task.startsWith("repair"),
             "无可导出的出厂系数，修复增量不能单独下发");
     MatValue root, can;

@@ -64,7 +64,23 @@ qsizetype Session::size() const {
         n += b.rows.size();
     return n;
 }
+static void validateCapture(const QJsonValue& value) {
+    if (value.isUndefined())
+        return; // Older MATLAB recordings have no capture statistics.
+    const auto obj = value.toObject();
+    require(value.isObject() && (!obj.contains("incomplete") || obj["incomplete"].isBool()),
+            "采集状态无效");
+    for (auto key : {"errors", "gaps"})
+        require(!obj.contains(key) || obj[key].toInteger(-1) >= 0, "采集错误计数无效");
+}
+bool Session::captureOk() const {
+    validateCapture(options["capture"]);
+    const auto stats = options["capture"].toObject();
+    return !stats["incomplete"].toBool() && !stats["errors"].toInteger() &&
+           !stats["gaps"].toInteger();
+}
 void Session::check() const {
+    validateCapture(options["capture"]);
     require(!task.isEmpty() && task.size() <= 32 &&
                 std::all_of(task.cbegin(), task.cend(),
                             [](QChar c) { return c.isLetterOrNumber() && c.unicode() < 128; }),
@@ -154,8 +170,13 @@ Session Session::load(const QString& path) {
             require(f.atEnd() && line["end"].toInteger(-1) == qint64(s.batches.size()) &&
                         line["samples"].toInteger(-1) == s.size(),
                     "尾块或记录总数不一致");
-            if (!line["capture"].toObject().isEmpty())
-                s.options["capture"] = line["capture"];
+            const auto capture = line.value("capture");
+            validateCapture(capture);
+            if (!capture.toObject().isEmpty()) {
+                require(!s.options.contains("capture") || s.options.value("capture") == capture,
+                        "记录头与尾块采集状态不一致");
+                s.options["capture"] = capture;
+            }
             return s;
         }
         Batch b;

@@ -198,6 +198,7 @@ GyroSegments splitGyro(const Session& s) {
     return sources;
 }
 Analysis replayGyro(const Session& s) {
+    require(s.captureOk(), "联合记录采集中断或缺帧，无法通过校准");
     auto v = s.options["speeds"].toArray();
     require(v.size() == 3, "缺少速度设置");
     return combineGyro(splitGyro(s), s.options["time"].toBool(),

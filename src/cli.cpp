@@ -56,9 +56,18 @@ int main(int argc, char** argv) {
             auto a = analyze(s);
             report(args[3], s, a);
             out << summary(s, a);
+            if (!replayComplete(s, a.selection))
+                return 2;
         } else if (action == "mag-stride" && args.size() == 4) {
             const auto s = Session::load(path);
-            out << writeMagComparison(args[3], s, compareMagStride(s));
+            const auto result = compareMagStride(s);
+            out << writeMagComparison(args[3], s, result);
+            if (!result.legacy.done || !result.layout.done || result.legacy.missing ||
+                result.layout.missing)
+                return 2;
+            for (auto& n : result.nodes)
+                if (!n.legacy.failure.isEmpty() || !n.layout.failure.isEmpty())
+                    return 2;
         } else if (action == "compare" && args.size() == 4) {
             bool ok = false;
             out << compare(path, args[3], ok);
