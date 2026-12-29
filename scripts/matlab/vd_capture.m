@@ -31,8 +31,15 @@ else
         record(v,0:26,'qua','static',out,35)
     elseif strcmp(getenv('VD_TASK'),'acc')
         record(v,0:26,'qua','acc',out,600)
+    elseif strcmp(getenv('VD_TASK'),'mag')
+        record(v,[1 4],'qua','mag',out,36)
+        record(v,[1 4],'after','repairMag',out,36)
     else
-        record(v,str2double(getenv('VD_NODE')),'qua',getenv('VD_TASK'),out,300)
+        id=str2double(getenv('VD_NODE'));
+        [old,status]=v.ReadCalibrationRaw(id);
+        assert(status==1)
+        save(fullfile(out,'old.mat'),'old')
+        record(v,id,'qua','motor',out,650)
     end
 end
 end
@@ -54,6 +61,13 @@ f=fopen(fullfile(out,[mode '.vdr']),'w');
 assert(f>0);closeFile=onCleanup(@() fclose(f));
 header=struct('vdr',1,'model',2,'width',width,'nodes',{{}},'hz',v.frequency,'mode',mode,'task',task,'options',struct('source','MATLAB','wire','wire.tsv'));
 header.nodes=num2cell(ids);
+if strcmp(task,'motor')
+    load(fullfile(out,'old.mat'),'old')
+    header.options.oldG=old(1,10:18);
+    header.options.speed=str2double(getenv('VD_SPEED'));
+    header.options.circles=str2double(getenv('VD_CIRCLES'));
+    header.options.motorId=str2double(getenv('VD_MOTOR'));
+end
 fprintf(f,'%s\n',jsonencode(header));
 n=0;count=0;online=[];started=java.lang.System.nanoTime()/1e9;
 while true
@@ -77,6 +91,13 @@ while true
                 fprintf(f,']');
             end
             n=n+size(D,1);
+            if strcmp(task,'motor') && mod(count,20)==0
+                file=fopen(fullfile(out,'speed.txt'),'w');
+                if file>0
+                    fprintf(file,'%.3f %d %.6f',t,n,mean(module(D(:,ids(1)*15+(4:6)))));
+                    fclose(file);
+                end
+            end
             if strcmp(task,'acc')
                 data_init=D;
                 get_acc([],[],struct(),ids);

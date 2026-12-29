@@ -1,4 +1,5 @@
 #include "core/Report.h"
+#include "protocol/Protocol.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QTextStream>
@@ -12,7 +13,9 @@ int main(int argc, char** argv) {
                 "vdtool example DIR | replay FILE DIR | compare DIR MATLAB_RESULTS");
         auto action = args[1];
         QString path = args[2];
-        if (action == "fixture") {
+        if(action=="decode"){
+            auto p=Profile::local();out<<verifyDecode(Session::load(path),&p)<<"\n";
+        } else if (action == "fixture") {
             require(QDir().mkpath(path), "不能创建测试目录");
             QString file = QDir(path).filePath("acc.vdr");
             if (!QFile::exists(file))

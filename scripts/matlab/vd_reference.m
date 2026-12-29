@@ -32,7 +32,12 @@ assert(~isempty(cases),'No input matrices')
 for i=1:numel(cases)
     name=erase(cases(i).name,'.input.csv');
     D=readmatrix(fullfile(p,cases(i).name));
-    if startsWith(name,'acc') || startsWith(name,'mag')
+    if strcmp(name,'motor')
+        meta=readmatrix(fullfile(p,'motor.meta.csv'));
+        circles=readmatrix(fullfile(p,'motor.turns.csv'));
+        [s,r,e]=getMotorSpeed(D(:,1:3),D(:,4:5),circles);
+        export_matrix(sprintf('motor_%d',meta(3)),'result',[s r e])
+    elseif startsWith(name,'acc') || startsWith(name,'mag')
         [W,b,Y,R,ww,bb]=original_fit(D,1+2*startsWith(name,'mag'));
         export_matrix(name,'params',[b' diag(W)' W(1,2:3) W(2,3) R]);
         export_matrix(name,'corrected',Y)

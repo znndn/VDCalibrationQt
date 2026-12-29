@@ -1,6 +1,8 @@
 #pragma once
 #include "algo/Selection.h"
 #include <Eigen/Core>
+#include <QMap>
+#include <memory>
 namespace vd {
 using Matrix = Eigen::MatrixXd;
 using Vec = Eigen::Vector3d;
@@ -34,6 +36,8 @@ struct Analysis {
     Selection selection;
     std::vector<NodeFit> results;
     QStringList warnings;
+    QMap<int,Matrix> extra;
+    Matrix motorInput;
 };
 Analysis analyze(const Session& s);
 } // namespace vd

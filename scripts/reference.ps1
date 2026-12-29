@@ -1,6 +1,7 @@
 param([string]$Source='D:\WorkSpace\CalibrateFull+mHand20260717',
       [string]$InputDir, [string]$Matlab='matlab.exe', [switch]$PrepareOnly,
-      [string]$ConfirmedFullPort, [int]$Node=-1, [ValidateSet("probe","acc","static","mag","motor")][string]$Capture="probe")
+      [string]$ConfirmedFullPort, [int]$Node=-1, [ValidateSet("probe","acc","static","mag","motor")][string]$Capture="probe",
+      [ValidateSet(8000,24000,36000)][int]$Speed=36000,[int]$Circles=10,[int]$MotorId=0)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $Source=(Resolve-Path -LiteralPath $Source).Path
@@ -56,6 +57,9 @@ if ($ConfirmedFullPort) {
     $env:VD_CONFIRMED_PORT=$ConfirmedFullPort
     $env:VD_NODE=[string]$Node
     $env:VD_TASK=$Capture
+    $env:VD_SPEED=[string]$Speed
+    $env:VD_CIRCLES=[string]$Circles
+    $env:VD_MOTOR=[string]$MotorId
     $env:VD_OUT=Join-Path $root ('local\' + $Capture+'-'+(Get-Date -Format yyyyMMdd-HHmmss))
     New-Item -ItemType Directory -Path $env:VD_OUT | Out-Null
     $wire=[IO.File]::ReadAllText("$work\VDWAP.m",$utf8)
