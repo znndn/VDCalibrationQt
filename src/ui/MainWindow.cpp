@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "ui/Workbench.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -49,9 +50,9 @@ MainWindow::MainWindow(QWidget* parent)
     ui->tipEdit->setFont(tipFont);
 
     ui->axes2Placeholder->setPlaceholderText(
-        QStringLiteral("曲线与校准状态图占位区 (axes2)\n暂不绘制"));
+        QStringLiteral("请选择有效节点"));
     ui->disconnectedPlaceholder->setPlaceholderText(
-        QStringLiteral("未连接设备\n可通过顶部「预览」菜单切换界面状态"));
+        QStringLiteral("未连接设备\n搜索串口连接设备，或从工具栏打开记录、体验 ACC 示例"));
 
     ui->mainSplitter->setStretchFactor(0, 0);
     ui->mainSplitter->setStretchFactor(1, 1);
@@ -62,43 +63,44 @@ MainWindow::MainWindow(QWidget* parent)
     ui->contentSplitter->setSizes({860, 290});
 
     setupPreviewMenu();
+    bench=new Workbench(*this,*ui);
 
     // Left panel wiring.
     connect(ui->deviceConnectionPanel, &DeviceConnectionPanel::suitTypeChanged, this,
             [this](vd::SuitType suit) {
                 ui->nodeSelectionPanel->setSuitType(suit);
-                appendPlaceholderAction(
+                handleAction(
                     QStringLiteral("切换设备类型：%1")
                         .arg(vd::suitTypeDisplayNames().value(static_cast<int>(suit))));
             });
     connect(ui->deviceConnectionPanel, &DeviceConnectionPanel::searchRequested, this,
-            [this]() { appendPlaceholderAction(QStringLiteral("搜索串口")); });
+            [this]() { handleAction(QStringLiteral("搜索串口")); });
     connect(ui->deviceConnectionPanel, &DeviceConnectionPanel::connectRequested, this,
-            [this]() { appendPlaceholderAction(QStringLiteral("连接设备")); });
+            [this]() { handleAction(QStringLiteral("连接设备")); });
     connect(ui->deviceConnectionPanel, &DeviceConnectionPanel::disconnectRequested, this,
             [this]() {
                 setViewState(vd::ViewState::Disconnected);
-                appendPlaceholderAction(QStringLiteral("断开连接"));
+                handleAction(QStringLiteral("断开连接"));
             });
     connect(ui->nodeSelectionPanel, &NodeSelectionPanel::actionTriggered, this,
-            &MainWindow::appendPlaceholderAction);
+            &MainWindow::handleAction);
 
     // Top bar wiring.
     connect(ui->adminLoginPanel, &AdminLoginPanel::loginRequested, this,
-            [this]() { appendPlaceholderAction(QStringLiteral("开发者模式登录")); });
+            [this]() { handleAction(QStringLiteral("开发者模式登录")); });
     connect(ui->modeSelectPanel, &ModeSelectPanel::modeViewRequested, this,
             [this](vd::ViewState state, const QString& label) {
                 setViewState(state);
-                appendPlaceholderAction(QStringLiteral("切换模式：%1").arg(label));
+                handleAction(QStringLiteral("切换模式：%1").arg(label));
             });
     connect(ui->modeSelectPanel, &ModeSelectPanel::actionTriggered, this,
-            &MainWindow::appendPlaceholderAction);
+            &MainWindow::handleAction);
     connect(ui->dataViewPanel, &DataViewPanel::actionTriggered, this,
-            &MainWindow::appendPlaceholderAction);
+            &MainWindow::handleAction);
     connect(ui->calibrationPanel, &CalibrationPanel::actionTriggered, this,
-            &MainWindow::appendPlaceholderAction);
+            &MainWindow::handleAction);
     connect(ui->abnormalTestPanel, &AbnormalTestPanel::actionTriggered, this,
-            &MainWindow::appendPlaceholderAction);
+            &MainWindow::handleAction);
 
     // Middle bars & toolbar wiring.
     connect(ui->firstClearButton, &QPushButton::clicked, this, [this]() {
@@ -110,11 +112,6 @@ MainWindow::MainWindow(QWidget* parent)
     });
     connect(ui->interfaceToggleButton, &QPushButton::toggled, this,
             [this](bool checked) { setCalibrationCanvasVisible(checked); });
-    connect(ui->rotate3dAction, &QAction::toggled, this, [this](bool checked) {
-        appendPlaceholderAction(checked ? QStringLiteral("开启三维旋转（占位）")
-                                        : QStringLiteral("关闭三维旋转（占位）"));
-    });
-
     // Default startup state matches original MATLAB app (disconnected).
     setPrivilegeLevel(vd::PrivilegeLevel::Normal);
     setViewState(vd::ViewState::Disconnected);
@@ -122,6 +119,7 @@ MainWindow::MainWindow(QWidget* parent)
 }
 
 MainWindow::~MainWindow() {
+    delete bench;
     delete ui;
 }
 
@@ -147,7 +145,7 @@ void MainWindow::setupPreviewMenu() {
     for (const auto& [action, state] : viewItems) {
         action->setCheckable(true);
         viewGroup->addAction(action);
-        connect(action, &QAction::triggered, this, [this, state]() { setViewState(state); });
+        connect(action, &QAction::triggered, this, [this, state]() { if(bench->previewAllowed()){bench->preview();setViewState(state);} });
     }
 
     previewMenu->addSeparator();
@@ -167,7 +165,7 @@ void MainWindow::setupPreviewMenu() {
     for (const auto& [action, level] : privItems) {
         action->setCheckable(true);
         privGroup->addAction(action);
-        connect(action, &QAction::triggered, this, [this, level]() { setPrivilegeLevel(level); });
+        connect(action, &QAction::triggered, this, [this, level]() { if(bench->previewAllowed()){bench->preview();setPrivilegeLevel(level);} });
     }
 }
 
@@ -242,6 +240,7 @@ void MainWindow::appendTipLog(const QString& message) {
     ui->tipEdit->appendPlainText(QStringLiteral("%1 %2").arg(ts, message));
 }
 
-void MainWindow::appendPlaceholderAction(const QString& actionName) {
-    appendTipLog(QStringLiteral("[占位] 触发：%1").arg(actionName));
+void MainWindow::handleAction(const QString& actionName) {
+    if(bench)bench->action(actionName);
 }
+bool MainWindow::replayTest(const QString& path,const QString& dir){return bench->replayTest(path,dir);}

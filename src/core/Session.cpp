@@ -1,0 +1,248 @@
+#include "core/Session.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QTemporaryFile>
+#include <cmath>
+#include <numbers>
+
+namespace vd {
+void require(bool ok, const QString& error) {
+    if (!ok)
+        throw std::runtime_error(error.toStdString());
+}
+QJsonObject json(const QByteArray& data) {
+    QJsonParseError err;
+    auto doc = QJsonDocument::fromJson(data, &err);
+    require(doc.isObject(), "JSON 无效 " + err.errorString());
+    return doc.object();
+}
+void saveFile(const QString& path, const QByteArray& data) {
+    QSaveFile f(path);
+    require(f.open(QIODevice::WriteOnly) && f.write(data) == data.size() && f.commit(),
+            path + " " + f.errorString());
+}
+int nodeCount(SuitType model) {
+    switch (model) {
+    case SuitType::VDSuitFull:
+        return 27;
+    case SuitType::mHandPro:
+        return 16;
+    case SuitType::DreamsCapX1:
+        return 31;
+    default:
+        throw std::runtime_error("原工具此机型不可用");
+    }
+}
+QList<int> hand(SuitType model, bool left) {
+    bool pro = model == SuitType::mHandPro;
+    int n = model == SuitType::VDSuitFull ? 5 : 7;
+    int start = (pro ? 2 : 17) + (left ? n : 0);
+    QList<int> ids{pro ? int(left) : (left ? 8 : 5)};
+    for (int i = 0; i < n; ++i)
+        ids << start + i;
+    return ids;
+}
+QList<int> expand(SuitType model, QList<int> ids) {
+    for (bool left : {false, true}) {
+        auto group = hand(model, left);
+        if (ids.contains(group.front()))
+            for (int id : group)
+                if (!ids.contains(id))
+                    ids << id;
+    }
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+qsizetype Session::size() const {
+    qsizetype n = 0;
+    for (auto& b : batches)
+        n += b.rows.size();
+    return n;
+}
+void Session::check() const {
+    require((width == 10 || width == 15) && hz > 0 && hz <= 10000 && !nodes.empty(),
+            "检查记录布局、频率与节点列表");
+    int prev = -1;
+    for (int id : nodes) {
+        require(id > prev && id < nodeCount(model), "节点应按硬件 ID 升序且不重复");
+        prev = id;
+    }
+}
+Recorder::Recorder(const QString& path, const Session& s)
+    : file(path), width(s.width), nodes(int(s.nodes.size())) {
+    s.check();
+    require(file.open(QIODevice::WriteOnly | QIODevice::NewOnly), path + " " + file.errorString());
+    QJsonArray ids;
+    for (auto id : s.nodes)
+        ids.append(id);
+    write({{"vdr", 1},
+           {"model", int(s.model)},
+           {"width", width},
+           {"nodes", ids},
+           {"hz", s.hz},
+           {"mode", s.mode},
+           {"task", s.task},
+           {"options", s.options},
+           {"units", "m/s^2,rad/s,G,raw10/256 or host_s,sensor_s,wxyz"}});
+}
+void Recorder::write(const QJsonObject& obj) {
+    auto line = QJsonDocument(obj).toJson(QJsonDocument::Compact) + '\n';
+    require(file.write(line) == line.size() && file.flush(), "录制落盘失败 " + file.errorString());
+}
+void Recorder::append(const Batch& b) {
+    require(std::isfinite(b.t) && b.t >= last, "主机时间倒退");
+    last = b.t;
+    QJsonArray data;
+    for (auto& r : b.rows) {
+        require(int(r.samples.size()) == nodes, "录制节点数变化");
+        QJsonArray a{qint64(r.present), r.tail};
+        for (auto& sample : r.samples)
+            for (int j = 0; j < width; ++j) {
+                require(std::isfinite(sample[j]), "非有限样本");
+                a.append(sample[j]);
+            }
+        data.append(a);
+    }
+    write({{"t", b.t},
+           {"rx", QString::fromLatin1(b.rx.toHex())},
+           {"tx", QString::fromLatin1(b.tx.toHex())},
+           {"rows", data}});
+    rows += b.rows.size();
+    ++count;
+}
+void Recorder::finish() {
+    write({{"end", count}, {"samples", rows}});
+    file.close();
+}
+void Session::save(const QString& path) const {
+    Recorder rec(path, *this);
+    for (auto& b : batches)
+        rec.append(b);
+    rec.finish();
+}
+Session Session::load(const QString& path) {
+    QFile f(path);
+    require(f.open(QIODevice::ReadOnly), path + " " + f.errorString());
+    auto h = json(f.readLine());
+    require(h["vdr"].toInt() == 1, "未知记录版本");
+    Session s;
+    s.model = SuitType(h["model"].toInt());
+    s.width = h["width"].toInt();
+    s.hz = h["hz"].toDouble();
+    s.mode = h["mode"].toString();
+    s.task = h["task"].toString();
+    s.options = h["options"].toObject();
+    for (auto v : h["nodes"].toArray())
+        s.nodes << v.toInt(-1);
+    s.check();
+    double last = 0;
+    while (!f.atEnd()) {
+        auto line = json(f.readLine());
+        if (line.contains("end")) {
+            require(f.atEnd() && line["end"].toInteger(-1) == qint64(s.batches.size()) &&
+                        line["samples"].toInteger(-1) == s.size(),
+                    "尾块或记录总数不一致");
+            return s;
+        }
+        Batch b;
+        b.t = line["t"].toDouble(-1);
+        require(b.t >= last && line["rows"].isArray(), "批次时间或数据无效");
+        last = b.t;
+        auto bytes = [&](QString k) {
+            auto raw = line[k].toString().toLatin1();
+            auto v = QByteArray::fromHex(raw);
+            require(v.toHex() == raw.toLower(), "收发帧十六进制无效");
+            return v;
+        };
+        b.rx = bytes("rx");
+        b.tx = bytes("tx");
+        for (auto v : line["rows"].toArray()) {
+            auto a = v.toArray();
+            require(a.size() == 2 + s.nodes.size() * s.width && a[0].toInteger(-1) >= 0 &&
+                        a[0].toInteger() <= 0x7fffffff,
+                    "解码列数或掩码无效");
+            Row r{quint32(a[0].toInteger()), a[1].toInt(), {}};
+            int i = 2;
+            r.samples.resize(s.nodes.size());
+            for (auto& sample : r.samples)
+                for (int j = 0; j < s.width; ++j) {
+                    require(a[i].isDouble(), "记录中存在非数值样本");
+                    sample[j] = a[i++].toDouble();
+                }
+            b.rows.push_back(std::move(r));
+        }
+        s.batches.push_back(std::move(b));
+    }
+    throw std::runtime_error("录制未正常结束，缺失尾块。保留原文件供排查");
+}
+
+// Fibonacci 球面，硬件 ID 非连续。确定性微扰保留静止检测所需的非零方差。
+Session example(QString task, int batchSize) {
+    require(batchSize > 0 && batchSize < 100, "示例批次大小无效");
+    Session s;
+    s.nodes = {1, 4};
+    s.task = task;
+    s.options = {{"synthetic", true}};
+    int row = 0;
+    auto add = [&](int face, int n) {
+        double z = 1 - (2.0 * face + 1) / 24, phi = face * 2.399963229728653,
+               rad = std::sqrt(1 - z * z);
+        double x = rad * std::cos(phi), y = rad * std::sin(phi);
+        Batch b;
+        b.t = (row + n) / s.hz;
+        for (int k = 0; k < n; ++k) {
+            ++row;
+            Row r{18, row % 256, {}};
+            for (int id : s.nodes) {
+                double a = std::sin(row * 1.345 + id), u = std::cos(row * 2.65 + id),
+                       v = std::sin(row * .755 + id);
+                double noise = row <= 201 ? .004 : .0008;
+                Values m{9.8 * (1.03 * x + .012 * y - .006 * z) + .15 + noise * a,
+                         9.8 * (.012 * x + .97 * y + .007 * z) - .16 + noise * u,
+                         9.8 * (-.006 * x + .007 * y + 1.01 * z) + .02 * id + noise * v,
+                         .001 + noise * a * .1,
+                         -.002 + noise * u * .1,
+                         .003 + noise * v * .1,
+                         .43 * x + .03,
+                         .46 * y - .01,
+                         .41 * z + .02,
+                         b.t,
+                         row * .009997,
+                         1,
+                         0,
+                         0,
+                         0};
+                if (task == "mag" || task == "repairMag") {
+                    double t = row * .037;
+                    m[6] = .43 * std::cos(t) * std::sin(.31 * t) + .03;
+                    m[7] = .46 * std::sin(t) * std::sin(.31 * t) - .01;
+                    m[8] = .41 * std::cos(.31 * t) + .02;
+                }
+                if (task.startsWith("gyr") && row > 201) {
+                    double speed = task == "gyr8000"    ? .173719050009929
+                                   : task == "gyr24000" ? .519224461179166
+                                                        : .764623027171845;
+                    m[3] += speed * (1.02 * x + .009 * y);
+                    m[4] += speed * (.009 * x + .98 * y + .013 * z);
+                    m[5] += speed * (.013 * y + 1.015 * z);
+                }
+                if (task.startsWith("repair")) {
+                    s.width = 10;
+                    s.mode = "after";
+                    std::fill(m.begin() + 10, m.end(), 0);
+                }
+                r.samples.push_back(m);
+            }
+            b.rows.push_back(std::move(r));
+        }
+        s.batches.push_back(std::move(b));
+    };
+    while (row < 200)
+        add(0, batchSize);
+    for (int face = 0; face < 24; ++face)
+        for (int j = 0; j < 55 + (20 + batchSize - 1) / batchSize; ++j)
+            add(face, batchSize);
+    return s;
+}
+} // namespace vd

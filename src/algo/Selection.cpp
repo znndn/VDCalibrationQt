@@ -1,0 +1,163 @@
+#include "algo/Selection.h"
+#include <cmath>
+#include <numbers>
+namespace vd {
+Selector::Selector(const Session& s) {
+    s.check();
+    meta.nodes = s.nodes;
+    meta.task = s.task;
+    meta.options = s.options;
+    meta.width = s.width;
+    repair = s.task.startsWith("repair");
+    dynamic = s.task.startsWith("gyr");
+    stationary = s.task == "static" || s.task == "repairGyr";
+    mag = s.task == "mag" || s.task == "repairMag";
+    window = s.task == "repairAcc" ? 20 : std::max(20, int(std::round(.2 * s.hz)));
+    initial = s.task == "repairAcc" ? 100 : 200;
+    out.goal = s.task == "repairAcc" ? 6 : 24;
+    sigma.resize(s.nodes.size());
+    mean = sigma;
+}
+bool Selector::still(const Row& r) const {
+    // 与 is_still_15 相同，先分别累计所有设备三轴合格元素，再判两个 90% 门限。
+    int good[2] = {};
+    for (auto& prev : history)
+        for (size_t i = 0; i < sigma.size(); ++i)
+            for (int j = 0; j < 6; ++j)
+                if (std::abs(prev.samples[i][j] - r.samples[i][j]) <
+                    3 * std::sqrt(2.) * sigma[i][j])
+                    ++good[j / 3];
+    double limit = .9 * 3 * sigma.size() * history.size() - 1;
+    return good[0] >= limit && good[1] >= limit;
+}
+bool Selector::magnetMoving() const {
+    for (int id : meta.nodes)
+        for (int j = 6; j < 9; ++j) {
+            // 原 get_mag 在出厂模式也按 10 列寻址。保留此兼容路径；显式修正选项仅作诊断。
+            int col = id * (meta.options["correctMagStride"].toBool() ? meta.width : 10) + j;
+            auto pos = meta.nodes.indexOf(col / meta.width);
+            if (pos < 0)
+                continue;
+            double sum = 0, ss = 0;
+            int n = 0;
+            for (auto& r : history) {
+                double v = r.samples[pos][col % meta.width], d = v - sum / (n ? n : 1);
+                sum += v;
+                ++n;
+                ss += d * (v - sum / n);
+            }
+            if (n > 1 && ss > .007 * .007 * (n - 1))
+                return true;
+        }
+    return false;
+}
+bool Selector::takeFace(const Row& r) {
+    int base = dynamic ? 3 : 0;
+    std::array<double, 3> v{};
+    auto& sample = r.samples.front();
+    double norm = std::hypot(sample[base], sample[base + 1], sample[base + 2]);
+    if (norm < 1e-12) {
+        out.message = "方向向量为零，检查传感器";
+        return false;
+    }
+    for (int j = 0; j < 3; ++j)
+        v[j] = sample[base + j] / norm;
+    size_t label = 0;
+    for (auto& c : centers) {
+        if (v[0] * c[0] + v[1] * c[1] + v[2] * c[2] > std::cos(std::numbers::pi / 18))
+            break;
+        ++label;
+    }
+    if (label == centers.size()) {
+        centers.push_back(v);
+        out.counts.push_back(0);
+    }
+    out.active = int(label) + 1;
+    int& count = out.counts[label];
+    if (count >= 50) {
+        out.message = "该面已完成，请换面";
+        return false;
+    }
+    ++count;
+    out.message = QString("第 %1 面 %2/50，请保持稳定").arg(out.active).arg(count);
+    if (count == 50) {
+        ++out.faces;
+        out.message = "单面完成，请换面";
+    }
+    // 第 24 面最后一批返回状态 3，原回调在追加数据前直接求解。
+    if (out.faces >= out.goal) {
+        out.done = true;
+        out.message = "多面采集完成";
+        return false;
+    }
+    return true;
+}
+void Selector::add(const Batch& b) {
+    size_t offset = out.mask.size();
+    out.mask.resize(offset + b.rows.size());
+    if (out.done || b.rows.empty())
+        return;
+    auto begin = b.rows.begin(), end = b.rows.end();
+    if (dynamic && end - begin > window)
+        begin = end - window;
+    int n = int(end - begin);
+    for (auto it = begin; it != end; ++it)
+        for (int id : meta.nodes)
+            if (!(it->present & (1u << id))) {
+                ++out.missing;
+                out.message = "所选节点缺帧，请检查在线节点";
+                return;
+            }
+    bool accept = false;
+    if (mag) {
+        history.insert(history.end(), begin, end);
+        int limit = repair && meta.options["gym"].toBool() ? 85 : 35;
+        out.done = b.t > limit;
+        accept = b.t > 5 && !out.done && magnetMoving();
+        out.message = out.done   ? "磁场采集结束"
+                      : b.t <= 5 ? "倒计时，请准备"
+                                 : "请持续转动，覆盖不同方向";
+    } else if (dynamic || stationary || meta.task == "acc" || meta.task == "repairAcc") {
+        if (out.initialized < initial) {
+            for (auto it = begin; it != end; ++it) {
+                ++out.initialized;
+                for (size_t i = 0; i < sigma.size(); ++i)
+                    for (int j = 0; j < 6; ++j) {
+                        double v = it->samples[i][j], delta = v - mean[i][j];
+                        mean[i][j] += delta / out.initialized;
+                        sigma[i][j] += delta * (v - mean[i][j]);
+                    }
+            }
+            if (out.initialized >= initial)
+                for (auto& a : sigma)
+                    for (double& v : a)
+                        v = std::sqrt(v / (out.initialized - 1)) * (dynamic ? 1.5 : 1);
+            out.message = QString("初始静止 %1/%2").arg(out.initialized).arg(initial);
+        } else if ((elapsed += n) >= window) {
+            bool stable = std::all_of(begin, end, [this](auto& r) { return still(r); });
+            if (!stable)
+                out.message = "检测到运动，请保持稳定";
+            else if (stationary) {
+                accept = true;
+                out.done = out.accepted + n >= (repair ? 300 : 1000);
+                out.message = out.done ? "静止采集完成" : "保持静止";
+            } else
+                accept = takeFace(b.rows.back());
+        }
+        history.insert(history.end(), begin, end);
+    } else
+        accept = true;
+    while (int(history.size()) > window)
+        history.pop_front();
+    if (accept) {
+        std::fill(out.mask.end() - n, out.mask.end(), 1);
+        out.accepted += n;
+    }
+}
+Selection selectSamples(const Session& s) {
+    Selector selector(s);
+    for (auto& b : s.batches)
+        selector.add(b);
+    return selector.result();
+}
+} // namespace vd
