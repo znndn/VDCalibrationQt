@@ -1,5 +1,7 @@
 #pragma once
 #include "core/Report.h"
+#include "protocol/Device.h"
+#include <QThread>
 #include <QObject>
 #include <memory>
 class MainWindow;
@@ -27,6 +29,26 @@ class Workbench : public QObject {
     std::shared_ptr<vd::Session> session;
     std::shared_ptr<vd::Analysis> analysis;
     bool busy = false;
+    QThread serial;
+    vd::Device* connection=nullptr;
+    vd::DeviceInfo device;
+    vd::Backup baseline;
+    QString backupPath;
+    std::atomic_int stop{0};
+    bool recording=false,paused=false,canApply=false,closeRequested=false;
+    std::array<std::shared_ptr<vd::Session>,4> segments;
+    std::array<double,3> measured{};
+    QString motorFile;
+    void command(std::function<void()> work,std::function<void()> done,bool stream=false);
+    void connectDevice();
+    void disconnectDevice();
+    void loadBackup();
+    void start(QString task);
+    void showPlan(QString operation);
+    void remember();
+    void finishGyro();
+    void motorParams(bool save);
+    void modeAction(const QString& name);
     void showSession();
     void showResults();
     void updatePlot();

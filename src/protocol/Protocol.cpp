@@ -5,8 +5,9 @@
 #include <cmath>
 #include <numbers>
 #ifdef Q_OS_WIN
-#include <wincrypt.h>
 #include <windows.h>
+// wincrypt requires the Win32 base types above.
+#include <wincrypt.h>
 #endif
 namespace vd {
 Profile Profile::local() {

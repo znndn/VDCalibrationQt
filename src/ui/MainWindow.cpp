@@ -79,7 +79,6 @@ MainWindow::MainWindow(QWidget* parent)
             [this]() { handleAction(QStringLiteral("连接设备")); });
     connect(ui->deviceConnectionPanel, &DeviceConnectionPanel::disconnectRequested, this,
             [this]() {
-                setViewState(vd::ViewState::Disconnected);
                 handleAction(QStringLiteral("断开连接"));
             });
     connect(ui->nodeSelectionPanel, &NodeSelectionPanel::actionTriggered, this,

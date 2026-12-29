@@ -1,4 +1,12 @@
 #include "ui/Workbench.h"
+#include "algo/Motion.h"
+#include <QMessageBox>
+#include <QVBoxLayout>
+#include <QSerialPortInfo>
+#include <QInputDialog>
+#include <QDialogButtonBox>
+#include <QStatusBar>
+#include <QStandardPaths>
 #include "ui/MainWindow.h"
 #include "ui_MainWindow.h"
 #include <QCheckBox>
@@ -8,7 +16,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QStatusBar>
 #include <QToolBar>
 #include <QtConcurrent>
 #include <cmath>
@@ -22,6 +29,10 @@ template <class T> T* Workbench::widget(const char* name) const {
 }
 Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), window(w), ui(layout) {
     menu = ui.menubar->addMenu("记录");
+    menu->addAction("退出离线回放",this,[this]{if(source==Source::Replay)disconnectDevice();});
+    menu->addAction("恢复备份预览…",this,[this]{showPlan("恢复");});
+    menu->addAction("联合求解已载入的 GYR 分段",this,[this]{finishGyro();});
+    menu->addAction("保存本次电机速度…",this,[this]{motorParams(true);});
     auto open = menu->addAction("打开记录…", QKeySequence::Open, this, [this] {
         auto file = QFileDialog::getOpenFileName(&window, "打开离线记录", {}, "会话 (*.vdr)");
         if (!file.isEmpty())
@@ -54,7 +65,10 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
             [this] { updatePlot(); });
     log("未连接   可从“记录”打开会话或加载 ACC 示例");
 }
-Workbench::~Workbench() = default;
+Workbench::~Workbench(){
+    stop=2;
+    if(serial.isRunning()){serial.quit();serial.wait();}
+}
 void Workbench::log(const QString& message) {
     window.statusBar()->showMessage(message);
     window.appendTipLog(message);
@@ -143,7 +157,7 @@ void Workbench::showSession() {
     for (int i = 0; i < list->count(); ++i)
         list->item(i)->setSelected(session->nodes.contains(i));
     window.setViewState(session->task == "view" ? ViewState::DataView : ViewState::Calibration);
-    showResults();
+    remember();showResults();
     log(QString("离线回放   %1 行   %2 Hz   无串口操作").arg(session->size()).arg(session->hz));
 }
 void Workbench::showResults() {
@@ -154,7 +168,7 @@ void Workbench::showResults() {
                                   .arg(analysis->selection.faces));
     ui.showEdit->setPlainText(summary(*session, *analysis));
     updatePlot();
-    window.setCalibrationCanvasVisible(true);
+    window.setCalibrationCanvasVisible(session->task=="view"||!analysis->results.empty());
 }
 void Workbench::updatePlot() {
     if (!session || !analysis)
@@ -239,7 +253,7 @@ void Workbench::updatePlot() {
                norm ? QStringList{"模值"} : names, std::move(data));
 }
 void Workbench::exportData() {
-    if (!session || !analysis || analysis->results.empty()) {
+    if (!session || !analysis || (analysis->results.empty()&&analysis->extra.empty()&&analysis->selection.mask.empty())) {
         log("需要先完成求解");
         return;
     }
@@ -263,36 +277,13 @@ void Workbench::calculate(QString task) {
         [this, output, task] {
             session->task = task;
             analysis = output;
+            canApply=false;
             showResults();
             log("复算完成，点击“校准界面”查看九参数");
         });
 }
 void Workbench::action(const QString& name) {
-    if (busy)
-        return;
-    if (source != Source::Replay) {
-        log(name + "   请连接设备或打开记录");
-        return;
-    }
-    if (name == "收集数据：力速度")
-        calculate("acc");
-    else if (name == "收集数据：磁感应")
-        calculate("mag");
-    else if (name == "收集数据：角速度") {
-        int index = widget<QComboBox>("motorSpeedCombo")->currentIndex();
-        calculate(index == 3 ? "static"
-                             : "gyr" + widget<QComboBox>("motorSpeedCombo")->currentText());
-    } else if (name == "完成")
-        calculate(session->task);
-    else if (name == "清除")
-        ui.axes2Placeholder->setPlaceholderText("曲线已清除，原记录保留");
-    else if (name == "写入参数") {
-        window.setCalibrationCanvasVisible(false);
-        log("离线预览，禁止下发。九参数见状态区");
-    } else {
-        updatePlot();
-        log("离线回放   " + name);
-    }
+    try {modeAction(name);}catch(const std::exception& e){log(QString::fromUtf8(e.what()));}
 }
 bool Workbench::replayTest(const QString& path, const QString& dir) {
     try {
@@ -310,4 +301,310 @@ bool Workbench::replayTest(const QString& path, const QString& dir) {
         qWarning("%s", e.what());
         return false;
     }
+}
+namespace {
+QString captureFile(QString kind,QString suffix){
+    auto home=QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)+"/VDCalibrationQt/";
+    require(QDir().mkpath(home),"无法创建数据目录");
+    return home+QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")+"-"+kind+suffix;
+}
+int segmentIndex(QString task){
+    return int(QStringList{"gyr8000","gyr24000","gyr36000","static"}.indexOf(task));
+}
+const char* checks[]={"g8000Check","g24000Check","g36000Check","staticCalCheck"};
+}
+
+void Workbench::command(std::function<void()> work,std::function<void()> done,bool stream){
+    require(!busy,"已有操作正在执行");
+    if(!connection){
+        connection=new Device;connection->moveToThread(&serial);
+        connect(&serial,&QThread::finished,connection,&QObject::deleteLater);serial.start();
+    }
+    busy=true;recording=stream;ui.mainSplitter->setEnabled(stream);menu->setEnabled(false);ui.mainToolBar->setEnabled(false);
+    ui.modeSelectPanel->setEnabled(!stream);ui.nodeSelectionPanel->setEnabled(!stream);
+    QMetaObject::invokeMethod(connection,[this,work,done]{
+        QString error;
+        try{work();}catch(std::exception& e){error=QString::fromUtf8(e.what());}
+        QMetaObject::invokeMethod(this,[this,error,done]{
+            busy=false;recording=false;ui.mainSplitter->setEnabled(true);menu->setEnabled(true);ui.mainToolBar->setEnabled(true);
+            ui.modeSelectPanel->setEnabled(true);ui.nodeSelectionPanel->setEnabled(true);
+            if(error.isEmpty()){
+                try{done();}catch(std::exception& e){log(e.what());}
+            }else{
+                canApply=false;log(error);
+                if(source==Source::Live&&(error.contains("断开")||error.contains("掉线")||error.contains("无有效帧")))disconnectDevice();
+            }
+            if(closeRequested&&!busy){closeRequested=false;disconnectDevice();}
+        },Qt::QueuedConnection);
+    },Qt::QueuedConnection);
+}
+void Workbench::connectDevice(){
+    require(source==Source::None||source==Source::Preview,"请先退出当前会话");
+    auto model=ui.deviceConnectionPanel->currentSuitType();nodeCount(model);
+    auto port=widget<QComboBox>("comMenu")->currentData().toString();
+    require(!port.isEmpty(),"请搜索并选择目标串口");
+    if(QMessageBox::question(&window,"确认目标",QString("确认 %1 是 %2，且其他软件已释放串口？\n将按 3000000 波特率读取握手。").arg(port,suitTypeDisplayNames()[int(model)]),QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+    auto result=std::make_shared<DeviceInfo>();auto path=captureFile("wire",".tsv");
+    log("连接中   "+port);
+    command([this,result,port,model,path]{*result=connection->open(port,model,path);},[this,result,path]{
+        source=Source::Live;device=*result;
+        session.reset();analysis.reset();segments={};canApply=false;backupPath.clear();baseline={};
+        ui.showEdit->clear();ui.axes2Placeholder->setPlaceholderText("等待采集");
+        window.setPrivilegeLevel(device.role);window.setViewState(ViewState::Connected);
+        window.setWindowTitle("VDCalibrationQt    实机 · "+device.identity);
+        widget<QComboBox>("chooseSuitTypeMenu")->setEnabled(false);
+        widget<QComboBox>("comMenu")->setEnabled(false);
+        ui.infoTextLabel->setText(device.description);
+        ui.menubar->actions().first()->setEnabled(false);
+        log("连接成功   "+device.description+"   日志 "+path);
+    });
+}
+void Workbench::disconnectDevice(){
+    if(recording){stop=2;closeRequested=true;return;}
+    if(busy)return;
+    auto clear=[this]{
+        source=Source::None;session.reset();analysis.reset();segments={};baseline={};device={};canApply=false;backupPath.clear();
+        window.setViewState(ViewState::Disconnected);window.setPrivilegeLevel(PrivilegeLevel::Normal);
+        ui.menubar->actions().first()->setEnabled(true);ui.deviceConnectionPanel->setEnabled(true);
+        widget<QComboBox>("chooseSuitTypeMenu")->setEnabled(true);
+        widget<QComboBox>("comMenu")->setEnabled(true);
+        window.setWindowTitle("VDCalibrationQt    未连接");ui.showEdit->clear();log("会话已关闭");
+    };
+    if(source==Source::Live)command([this]{connection->close();},clear);
+    else clear();
+}
+void Workbench::loadBackup(){
+    auto nodes=ids();require(!nodes.empty(),"请先选节点");
+    auto b=std::make_shared<Backup>();auto path=captureFile("parameters",".vdbackup");
+    backupPath.clear();log("正在读取 Raw 和 Time 参数…");
+    command([this,b,nodes,path]{*b=connection->backup(nodes);b->save(path);},[this,b,path]{
+        baseline=*b;backupPath=path;QString text;QTextStream out(&text);
+        out.setRealNumberPrecision(12);
+        for(auto it=b->values.begin();it!=b->values.end();++it){
+            out<<"节点 "<<it.key()<<"     时间 "<<it->time<<"\n";
+            int j=0;for(auto& a:it->raw){out<<QStringList{"ACC","GYR","MAG"}[j++]<<"    ";for(double v:a)out<<v<<"   ";out<<"\n";}
+        }
+        ui.showEdit->setPlainText(text);window.setCalibrationCanvasVisible(false);
+        log(QString("已验证 %1 个节点的备份   ").arg(b->values.size())+path);
+    });
+}
+void Workbench::start(QString task){
+    require(source==Source::Live,"需要已确认的设备");
+    Session meta;meta.model=device.model;meta.nodes=ids();meta.hz=device.hz;meta.task=task;
+    meta.mode=task=="view"?mode:task.startsWith("repair")||task.startsWith("detect")?"after":task=="basic"?"before":"qua";
+    if(task=="view"){
+        int area=widget<QComboBox>("chooseBodyMenu")->currentIndex();
+        if(area==1||area==2)meta.nodes=hand(meta.model,area==2);
+        if(area==0)for(bool left:{false,true})for(int id:hand(meta.model,left))meta.nodes.removeAll(id);
+    }
+    if(!device.left||!device.right)for(bool left:{false,true})if(!(left?device.left:device.right)){
+        auto ids=hand(meta.model,left);if(meta.model==SuitType::DreamsCapX1&&device.body)ids.removeFirst();
+        for(auto id:ids)meta.nodes.removeAll(id);
+    }
+    meta.width=meta.mode=="qua"?15:10;
+    meta.options["gym"]=widget<QAbstractButton>("calibraModeToggleButton")->isChecked();
+    if(task=="static")meta.options["time"]=true;
+    if(task=="motor"){
+        require(widget<QComboBox>("motorSpeedCombo")->currentIndex()<3,"请选择有效速度");
+        meta.options["speed"]=widget<QComboBox>("motorSpeedCombo")->currentText().toInt();
+        meta.options["circles"]=widget<QLineEdit>("circlesNumEdit")->text().toInt();
+        meta.options["motorId"]=widget<QLineEdit>("motorIdEdit")->text().toInt();
+        QMessageBox::information(&window,"电机速度采集","仅记录首个节点。开始后静置两秒，由操作员按规程启停电机，停止两秒后点击“结束采集”。");
+    }
+    meta.check();stop=0;paused=false;canApply=false;
+    auto path=captureFile(task,".vdr");
+    auto full=std::make_shared<Session>(),display=std::make_shared<Session>(meta);
+    auto result=std::make_shared<Analysis>();session=display;analysis=std::make_shared<Analysis>();
+    log("自动录制   "+path);window.setCalibrationCanvasVisible(true);
+    auto notify=[this,display](Progress p){
+        QMetaObject::invokeMethod(this,[this,display,p=std::move(p)]{
+            if(session!=display)return;
+            display->batches.push_back(p.recent);
+            if(display->batches.size()>300)display->batches.erase(display->batches.begin());
+            ui.infoTextLabel->setText(QString("%1   %2 行   入选 %3   %4 面").arg(p.message).arg(p.rows).arg(p.selected).arg(p.faces));
+            window.statusBar()->showMessage(QString("接收 %1    错误 %2    估计丢帧 %3    峰值积压 %4 B    最慢批次 %5 ms").arg(p.frames).arg(p.errors).arg(p.gaps).arg(p.backlog).arg(p.ms,0,'f',2));
+            if(!paused)updatePlot();
+        },Qt::QueuedConnection);
+    };
+    command([this,meta,full,path,result,notify]{
+        *full=connection->collect(meta,path,stop,notify);
+        try{
+            if(stop!=2&&meta.task!="view")*result=analyze(*full);
+            else result->selection=selectSamples(*full);
+        }catch(std::exception& e){result->warnings<<e.what();}
+    },[this,full,result,path]{
+        session=full;analysis=result;
+        canApply=stop!=2&&result->warnings.isEmpty()&&!result->results.empty()&&result->selection.done;
+        if(stop!=2)remember();
+        showResults();log((stop==2?"已取消，原始记录已保留   ":"采集结束   ")+path);
+    },true);
+}
+void Workbench::remember(){
+    int i=segmentIndex(session->task);
+    if(i<0)return;
+    segments[i]=session;widget<QCheckBox>(checks[i])->setChecked(true);
+    if(i==3)widget<QCheckBox>("timeCalCheck")->setChecked(true);
+}
+void Workbench::finishGyro(){
+    if(busy||!session)return;
+    auto list=segments;
+    for(int i=0;i<4;++i){
+        if(!widget<QCheckBox>(checks[i])->isChecked())list[i].reset();
+        else if(!list[i]){log("所选档位尚未采集或导入");return;}
+    }
+    auto result=std::make_shared<Analysis>();bool time=widget<QCheckBox>("timeCalCheck")->isChecked();
+    auto speed=measured;
+    run([result,list,time,speed]{*result=combineGyro(list,time,speed);},[this,result,time,list]{
+        session=std::make_shared<Session>(**std::find_if(list.begin(),list.end(),[](auto& s){return bool(s);}));
+        session->task="gyroCombined";session->options["time"]=time;
+        analysis=result;canApply=source==Source::Live;
+        showResults();log("已按选择的速度与静止段联合求解");
+    });
+}
+void Workbench::motorParams(bool save){
+    try{
+        int id=widget<QLineEdit>("motorIdEdit")->text().toInt();
+        if(save){
+            require(session&&analysis&&session->task=="motor"&&!analysis->extra.empty()&&analysis->warnings.size()==1,"本次电机结果无效或圈数存疑");
+            id=session->options["motorId"].toInt();
+        }
+        motorFile=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/motor.json";
+        QDir().mkpath(QFileInfo(motorFile).absolutePath());
+        QJsonObject db;QFile f(motorFile);if(f.exists()){require(f.open(QIODevice::ReadOnly),"电机文件不可读");db=json(f.readAll());f.close();}
+        auto motor=db[QString::number(id)].toObject();
+        if(save){
+            auto& v=analysis->extra.first();
+            auto key=QString::number(session->options["speed"].toInt());
+            if(motor.contains(key)&&QMessageBox::question(&window,"替换本地记录","确认替换该电机此档的本地速度？",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+            motor[key]=QJsonObject{{"MotorSpeed",v(0,0)},{"RateGYR",v(0,1)},{"MotorErr",v(0,2)},{"CirclesNum",10},{"date",QDateTime::currentDateTime().toString(Qt::ISODate)}};
+            db[QString::number(id)]=motor;saveFile(motorFile,QJsonDocument(db).toJson());
+        }
+        int i=0;for(auto k:{"8000","24000","36000"})measured[i++]=motor[k].toObject()["MotorSpeed"].toDouble();
+        log(QString("电机 %1   8000 / 24000 / 36000   %2 / %3 / %4 rad/s   缺档则全部回退默认").arg(id).arg(measured[0]).arg(measured[1]).arg(measured[2]));
+    }catch(std::exception& e){log(e.what());}
+}
+void Workbench::showPlan(QString operation){
+    try{
+        require(!busy&&(source==Source::Live||source==Source::Replay),"请先连接或打开记录");
+        const bool live=source==Source::Live;
+        auto selected=ids();
+        auto model=ui.deviceConnectionPanel->currentSuitType();
+        auto targets=groups(model,selected,live?device.right:true,live?device.left:true);
+        Backup b;
+        if(live){
+            require(!backupPath.isEmpty(),"请先读取并备份所选节点");
+            b=Backup::load(backupPath);
+            require(b.device==device.identity&&b.values==baseline.values,"设备或备份已变化");
+        }else{
+            b.device="离线示例基准（单位矩阵，不代表设备原值）";b.model=model;
+            for(auto g:targets)for(int id:g.ids)b.values.insert(id,Params{});
+        }
+        int fields=0;ValuesById proposed;
+        bool eligible=live&&device.role==PrivilegeLevel::Factory;
+        if(operation=="恢复"){
+            require(live,"请先读取当前设备参数");
+            auto path=QFileDialog::getOpenFileName(&window,"选择同一设备原始备份",{},"参数备份 (*.vdbackup)");
+            if(path.isEmpty())return;
+            auto restore=Backup::load(path);
+            require(restore.device==b.device&&restore.model==b.model,"恢复目标不匹配");
+            proposed=restore.values;fields=15;
+            for(auto g:targets)for(int id:g.ids)require(proposed.contains(id),"恢复备份缺少选中节点");
+        }else if(operation=="Reset"){
+            int bit=1;for(auto key:{"checkAcc","checkGyr","checkMag","checkTime"}){
+                if(widget<QCheckBox>(key)->isChecked())fields|=bit;bit*=2;
+            }
+            for(int id:selected)proposed.insert(id,Params{});
+        }else{
+            require(session&&analysis&&!analysis->results.empty(),"当前无可预览的求解结果");
+            QString task=session->task;
+            bool time=session->options["time"].toBool(task=="static");
+            fields=task.contains("acc",Qt::CaseInsensitive)?1:task.contains("mag",Qt::CaseInsensitive)?4:2;
+            if(fields==2&&time)fields|=8;
+            auto filter=*analysis;std::erase_if(filter.results,[&](auto& n){return !selected.contains(n.id);});
+            require(!filter.results.empty(),"所选节点无校准结果");
+            proposed=merge(b.values,filter,task,time);
+            eligible&=canApply&&analysis->warnings.empty()&&task!="mag";
+        }
+        auto plan=changes(b,proposed,targets,fields);
+        QDialog dialog(&window);dialog.setWindowTitle(operation+" · 预览");dialog.resize(720,520);
+        auto* layout=new QVBoxLayout(&dialog);
+        auto* diff=new QPlainTextEdit(&dialog);diff->setReadOnly(true);
+        diff->setPlainText(plan.preview()+"\n备份  "+backupPath+"\n"+(eligible?"执行前仍需逐次确认，任何失败将停止。":"只读预览，当前来源、权限或校验条件不满足实写要求。"));
+        layout->addWidget(diff);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);
+        auto* proceed=buttons->addButton("请求本次执行…",QDialogButtonBox::ActionRole);
+        proceed->setEnabled(eligible&&!plan.steps.empty());proceed->setAutoDefault(false);
+        connect(proceed,&QPushButton::clicked,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        layout->addWidget(buttons);
+        if(dialog.exec()!=QDialog::Accepted||!eligible||plan.steps.empty())return;
+        auto text=QInputDialog::getText(&window,"最终确认",device.identity+"\n"+QString("共 %1 条指令。请核对设备、节点和备份。\n确认本次操作请输入 确认%2").arg(plan.steps.size()).arg(operation));
+        if(text!="确认"+operation)return;
+        auto receipt=std::make_shared<Receipt>();canApply=false;
+        auto path=backupPath;backupPath.clear();
+        command([this,plan,path,receipt]{*receipt=connection->apply(plan,path,device.identity);},[this,receipt,path]{
+            log(QString("应答 %1   读回一致 %2   %3   恢复备份 %4").arg(receipt->acknowledged).arg(receipt->verified).arg(receipt->error.isEmpty()?"复测收到数据，请核对性能":receipt->error,path));
+        });
+    }catch(std::exception& e){log(e.what());}
+}
+void Workbench::modeAction(const QString& name){
+    if(name=="断开连接"){disconnectDevice();return;}
+    if(recording){
+        if(name=="结束"||name=="完成"||name=="结束采集"||name=="结束收集")stop=1;
+        else if(name=="取消")stop=2;
+        else if(name=="暂停"||name=="继续"){paused=name=="暂停";log(paused?"仅暂停刷新，仍在录制":"继续刷新");}
+        else if(name=="清除")session->batches.clear();
+        else log("当前正在录制，请先完成或取消");
+        return;
+    }
+    if(busy)return;
+    if(name=="搜索串口"){
+        require(source==Source::None||source==Source::Preview,"当前会话不能搜索串口");
+        auto* combo=widget<QComboBox>("comMenu");combo->clear();
+        for(auto& port:QSerialPortInfo::availablePorts())combo->addItem(port.portName()+"   "+port.description(),port.portName());
+        combo->setCurrentIndex(-1);log("已列出串口，请核实目标后选择");return;
+    }
+    if(name=="连接设备"){connectDevice();return;}
+    if(name.startsWith("切换模式")){
+        if(name.endsWith("校准前"))mode="before";if(name.endsWith("校准后"))mode="after";if(name.endsWith("QuaRawTime"))mode="qua";
+        if(session){updatePlot();window.setCalibrationCanvasVisible(true);}
+        log(name);return;
+    }
+    if(source==Source::None||source==Source::Preview){log(name+"   未连接实机");return;}
+    if(name=="开发者模式登录"){
+        auto* edit=widget<QLineEdit>("passwordEdit");QString pass=edit->text();edit->clear();
+        if(source!=Source::Live)return;
+        auto role=std::make_shared<PrivilegeLevel>();
+        command([this,role,pass]{*role=connection->login(pass);},[this,role]{
+            device.role=*role;window.setPrivilegeLevel(*role);
+            window.setViewState(ViewState::Connected);log(*role==PrivilegeLevel::Normal?"未获得权限":"已通过本机授权校验");
+        });return;
+    }
+    if(name=="写入参数"||name.startsWith("Reset")){showPlan(name=="写入参数"?"写入":"Reset");return;}
+    if(name=="读取参数"&&source==Source::Live){loadBackup();return;}
+    if(name=="读取电机参数"){motorParams(false);return;}
+    if(name=="版本读取"&&source==Source::Live){
+        auto versions=std::make_shared<QString>();auto nodes=ids();
+        command([this,versions,nodes]{*versions=connection->versions(nodes);},[this,versions]{ui.showEdit->setPlainText(*versions);window.setCalibrationCanvasVisible(false);});return;
+    }
+    if(name=="计算误差"){require(bool(session),"请先录制 QuaRawTime 数据");canApply=false;calculate("angle");return;}
+    if(name=="完成"&&session&&segmentIndex(session->task)>=0){finishGyro();return;}
+    if(name=="清除"){ui.axes2Placeholder->setPlaceholderText("曲线已清除");return;}
+    QString task;
+    if(name=="开始"||name=="开始收集")task="view";
+    if(name=="收集数据：力速度")task="acc";
+    if(name=="收集数据：磁感应")task="mag";
+    if(name=="电机采集")task="motor";
+    if(name=="收集数据：角速度"){
+        auto* speed=widget<QComboBox>("motorSpeedCombo");task=speed->currentIndex()==3?"static":"gyr"+speed->currentText();
+    }
+    if(name=="基础检测")task="basic";if(name=="静态性能")task="detectStatic";if(name=="动态性能")task="detectDynamic";
+    if(name=="力速度修复")task="repairAcc";if(name=="角速度修复")task="repairGyr";if(name=="磁感应修复")task="repairMag";
+    if(!task.isEmpty()){
+        if(source==Source::Live){
+            if(task.startsWith("repair"))require(device.role!=PrivilegeLevel::Normal,"修复需要管理员授权");
+            start(task);
+        }else if(task=="view"){updatePlot();window.setCalibrationCanvasVisible(true);}
+        else calculate(task);
+    }else log(name);
 }
