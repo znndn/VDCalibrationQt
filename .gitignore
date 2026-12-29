@@ -1,0 +1,18 @@
+# Build output
+/build/
+/out/
+/CMakeUserPresets.json
+
+# IDE / OS
+/.vscode/ipch/
+*.user
+*.suo
+*.aps
+*.pdb
+*.ilk
+Thumbs.db
+.DS_Store
+
+# Generated artifacts
+*.log
+*.bak

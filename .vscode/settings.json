@@ -1,0 +1,30 @@
+{
+  "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": true,
+  "cmake.buildBeforeRun": true,
+  "qt-cpp.disableAutoKitGenerationOnOpen": true,
+  "qt-core.qtInstallationRoot": "C:\\Qt",
+  "qt-ui.customWidgetsDesignerExePath": "C:\\Qt\\6.9.3\\msvc2022_64\\bin\\designer.exe",
+  "C_Cpp.intelliSenseEngine": "default",
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "C_Cpp.default.cppStandard": "c++20",
+  "clangd.enable": false,
+  "files.encoding": "utf8",
+  "files.eol": "\n",
+  "files.associations": {
+    "*.qrc": "xml",
+    "*.qss": "css"
+  },
+  "workbench.editorAssociations": {
+    "*.ui": "qt-ui.uiEditor",
+    "*.qrc": "qt-core.qrcEditor",
+    "{git,gitlens,chat-editing-snapshot-text-model,copilot,git-graph,git-graph-3}:/**/*.ui": "default",
+    "{git,gitlens,chat-editing-snapshot-text-model,copilot,git-graph,git-graph-3}:/**/*.qrc": "default"
+  },
+  "files.watcherExclude": {
+    "**/build/**": true
+  },
+  "search.exclude": {
+    "**/build/**": true
+  }
+}

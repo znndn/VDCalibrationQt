@@ -1,0 +1,73 @@
+#include <QApplication>
+#include <QDir>
+#include <QPixmap>
+#include <QStringList>
+#include <QTimer>
+
+#include "core/UiTypes.h"
+#include "ui/MainWindow.h"
+
+namespace {
+
+bool dumpPreviews(MainWindow& window, const QString& outDirPath) {
+    QDir dir;
+    if (!dir.mkpath(outDirPath)) {
+        return false;
+    }
+
+    auto save = [&](const QString& name, vd::ViewState view, vd::PrivilegeLevel priv,
+                    bool calibCanvas = false) {
+        window.setPrivilegeLevel(priv);
+        window.setViewState(view);
+        window.setCalibrationCanvasVisible(calibCanvas);
+        window.repaint();
+        QApplication::processEvents();
+        const QPixmap pix = window.grab();
+        return pix.save(QDir(outDirPath).filePath(name + QStringLiteral(".png")));
+    };
+
+    bool ok = true;
+    ok &= save(QStringLiteral("01_disconnected"), vd::ViewState::Disconnected,
+               vd::PrivilegeLevel::Normal);
+    ok &= save(QStringLiteral("02_connected"), vd::ViewState::Connected,
+               vd::PrivilegeLevel::Normal);
+    ok &= save(QStringLiteral("03_dataview"), vd::ViewState::DataView,
+               vd::PrivilegeLevel::Factory);
+    ok &= save(QStringLiteral("04_calibration"), vd::ViewState::Calibration,
+               vd::PrivilegeLevel::Factory);
+    ok &= save(QStringLiteral("05_calibration_axes2"), vd::ViewState::Calibration,
+               vd::PrivilegeLevel::Factory, true);
+    ok &= save(QStringLiteral("06_abnormal"), vd::ViewState::AbnormalDetect,
+               vd::PrivilegeLevel::Factory);
+    return ok;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    QApplication app(argc, argv);
+    app.setStyle(QStringLiteral("Fusion"));
+    app.setApplicationName(QStringLiteral("VDCalibrationQt"));
+    app.setOrganizationName(QStringLiteral("VirDyn"));
+
+    MainWindow window;
+    const QStringList args = app.arguments();
+
+    const int previewIdx = args.indexOf(QStringLiteral("--dump-previews"));
+    if (previewIdx >= 0 && previewIdx + 1 < args.size()) {
+        window.resize(1440, 820);
+        window.show();
+        QApplication::processEvents();
+        const bool ok = dumpPreviews(window, args.at(previewIdx + 1));
+        return ok ? 0 : 1;
+    }
+
+    if (args.contains(QStringLiteral("--smoke-test"))) {
+        window.show();
+        QTimer::singleShot(0, &app, &QApplication::quit);
+        return app.exec();
+    }
+
+    window.show();
+    return app.exec();
+}
