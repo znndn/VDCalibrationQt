@@ -122,8 +122,8 @@ void Recorder::append(const Batch& b) {
     rows += b.rows.size();
     ++count;
 }
-void Recorder::finish() {
-    write({{"end", count}, {"samples", rows}});
+void Recorder::finish(const QJsonObject& stats) {
+    write({{"end", count}, {"samples", rows}, {"capture", stats}});
     file.close();
 }
 void Session::save(const QString& path) const {
@@ -154,6 +154,8 @@ Session Session::load(const QString& path) {
             require(f.atEnd() && line["end"].toInteger(-1) == qint64(s.batches.size()) &&
                         line["samples"].toInteger(-1) == s.size(),
                     "尾块或记录总数不一致");
+            if (!line["capture"].toObject().isEmpty())
+                s.options["capture"] = line["capture"];
             return s;
         }
         Batch b;

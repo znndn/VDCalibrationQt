@@ -9,9 +9,11 @@ assert(startsWith(which('Orthogonal'),[pwd filesep]))
 assert(strcmp(which('VDWAP'),fullfile(pwd,'VDWAP.m')))
 mkdir results
 copyfile('version.csv','results')
-diary('results/environment.txt')
-ver
-diary off
+fid=fopen('results/environment.txt','w');
+for dependency=ver
+    fprintf(fid,'%s %s %s\n',dependency.Name,dependency.Version,dependency.Release);
+end
+fclose(fid);
 p=getenv('VD_COMPARE_INPUT');
 if isempty(p)
     k=(1:200)';
@@ -23,12 +25,44 @@ if isempty(p)
 end
 for file=dir(fullfile(p,'*.trace.csv'))'
     name=erase(file.name,'.trace.csv');
-    if ismember(name,{'acc','mag','repairMag'})
+    if strcmp(name,'angle')
+        meta=readmatrix(fullfile(p,'angle.meta.csv'));
+        data=readmatrix(fullfile(p,'angle.trace.csv'));
+        for k=3:numel(meta)
+            cols=3+(k-3)*15+(12:15);
+            q=GYRCalibrationError(data(10,cols),data(end-10,cols));
+            export_matrix(sprintf('angle_%d',meta(k)),'result',q);
+        end
+    end
+    if ismember(name,{'acc','mag','repairMag','gyr8000','gyr24000','gyr36000','static','repairGyr'})
         original_select(p,name)
     end
 end
+for file=dir(fullfile(p,'*.pack.csv'))'
+    name=erase(file.name,'.pack.csv');
+    args=sscanf(name,'model%d_id%d');
+    models={'VDSuit','','VDSuitFull','mHandPro','DreamsCapX1'};
+    % Only exercise the original packet constructors in memory. No port binding.
+    v=VDWAP(models{args(1)+1});v.isEncrypt=0;
+    id=args(2);
+    raw=readmatrix(fullfile(p,file.name));
+    payload=raw(:,1:28)';
+    stream=[v.ReadCalibrationFirstOrder(id);v.ReadCalibrationTimeOrder(id);...
+        v.CalibrationFirstAllOrder(id,payload(:)')];
+    for k=1:3
+        data=payload((k-1)*9+(1:9),:);
+        stream=[stream;v.CalibrationFirstSingleOrder(id,data(:)',k)];
+    end
+    stream=[stream;v.CalibrationTimeOrder(id,raw(:,29))];
+    export_matrix(name,'wire',stream)
+end
+if isfile(fullfile(p,'chunks.mat'))
+    [data,meta]=loadSaveAllData(fullfile(p,'chunks.mat'));
+    assert(meta.MatNumber>1)
+    export_matrix('chunks','rows',data)
+end
 cases=dir(fullfile(p,'*.input.csv'));
-assert(~isempty(cases),'No input matrices')
+assert(~isempty(cases)||~isempty(dir(fullfile('results','*.result.csv'))),'No input matrices')
 for i=1:numel(cases)
     name=erase(cases(i).name,'.input.csv');
     D=readmatrix(fullfile(p,cases(i).name));
@@ -37,11 +71,44 @@ for i=1:numel(cases)
         circles=readmatrix(fullfile(p,'motor.turns.csv'));
         [s,r,e]=getMotorSpeed(D(:,1:3),D(:,4:5),circles);
         export_matrix(sprintf('motor_%d',meta(3)),'result',[s r e])
+    elseif startsWith(name,'repairMag') || startsWith(name,'repairAcc')
+        [b,Y,sd]=original_repair(D,startsWith(name,'repairMag'));
+        assert(sd<=.2)
+        export_matrix(name,'params',[b' 1 1 1 0 0 0 1]);
+        export_matrix(name,'corrected',Y)
+    elseif startsWith(name,'repairGyr')
+        b=-mean(D);
+        export_matrix(name,'params',[b 1 1 1 0 0 0 1]);
+        export_matrix(name,'corrected',D+b)
     elseif startsWith(name,'acc') || startsWith(name,'mag')
         [W,b,Y,R,ww,bb]=original_fit(D,1+2*startsWith(name,'mag'));
         export_matrix(name,'params',[b' diag(W)' W(1,2:3) W(2,3) R]);
         export_matrix(name,'corrected',Y)
         export_matrix(name,'iterations',[vertcat(ww{:}) reshape([bb{:}],[],1)])
+    elseif startsWith(name,'gyroCombined_')
+        id=sscanf(name,'gyroCombined_%d');
+        parts=readmatrix(fullfile(p,'gyroCombined.parts.csv'));
+        meta=readmatrix(fullfile(p,'gyroCombined.meta.csv'));
+        trace=readmatrix(fullfile(p,'gyroCombined.trace.csv'));
+        mask=logical(readmatrix(fullfile(p,'gyroCombined.mask.csv')));
+        c=3+(find(meta(3:end)==id)-1)*meta(2);
+        args=cell(1,4);time=[];first=0;signal=zeros(1,5);
+        for j=1:size(parts,1)
+            last=first+parts(j,2);
+            k=parts(j,1);signal(k)=1;
+            selected=mask & trace(:,1)>first & trace(:,1)<=last;
+            args{k}=trace(selected,c+(4:6));
+            T=trace(selected,c+(10:11));time=[time;T-T(1,:)];
+            first=last;
+        end
+        signal(5)=parts(1,3);
+        if parts(1,4)
+            [rate,W,b]=GYRCalibrationFunctionWithSpeed(args{:},time,signal,parts(1,5),parts(1,6),parts(1,7));
+        else
+            [rate,W,b]=GYRCalibrationFunction(args{:},time,signal);
+        end
+        export_matrix(name,'params',[b diag(W)' W(1,2:3) W(2,3) rate]);
+        export_matrix(name,'corrected',D*W+b)
     elseif startsWith(name,'gyr') || startsWith(name,'static')
         speed=strsplit(name,'_');
         seg=find(strcmp(speed{1},{'gyr8000','gyr24000','gyr36000','static'}));
@@ -61,6 +128,11 @@ end
 function original_select(p,name)
 global VDWap data_init count_num0 acc_data acc_num mag_data GetDataInit
 global mag_sign endtime choose_mode vd_time
+global stop_sign Zerobias_Cor gyr_data_static gyr_data_8000 gyr_data_24000 gyr_data_36000 h_gyr
+stop_sign=0;Zerobias_Cor=strcmp(name,'repairGyr');h_gyr=[];
+gyr_data_static=[];gyr_data_8000=[];gyr_data_24000=[];gyr_data_36000=[];
+ui.show_edit.String="";
+ui.motorSpeed_popupmenu.Value=find(strcmp(name,{'gyr8000','gyr24000','gyr36000'}));
 meta=readmatrix(fullfile(p,[name '.meta.csv']));
 ids=meta(3:end);width=meta(2);
 VDWap=struct('frequency',meta(1));count_num0=0;acc_data=[];acc_num=[];
@@ -79,6 +151,16 @@ for i=1:numel(idx)-1
         get_acc([],[],struct(),ids)
         mask(rows)=size(acc_data,1)>n;
         if sum(acc_num>=50)>=24,break,end
+    elseif startsWith(name,'gyr') || strcmp(name,'static') || strcmp(name,'repairGyr')
+        oldRows=size(gyr_data_static,1)+size(gyr_data_8000,1)+size(gyr_data_24000,1)+size(gyr_data_36000,1);
+        if startsWith(name,'gyr')
+            get_gyrWithSpeed(ui,ids)
+        else
+            get_gyrWithStill(ui,ids)
+        end
+        added=size(gyr_data_static,1)+size(gyr_data_8000,1)+size(gyr_data_24000,1)+size(gyr_data_36000,1)-oldRows;
+        if added,mask(rows(end-added+1:end))=1;end
+        if stop_sign,break,end
     else
         n=size(mag_data,1);
         get_mag([],[],struct(),ids)

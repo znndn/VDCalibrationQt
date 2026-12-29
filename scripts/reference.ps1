@@ -60,6 +60,18 @@ $acc=$acc -replace '(?s)axes\(handles.axes2\);.*?drawnow;','h_acc=[];'
 $acc=$acc -replace 'VDWap.HubRing\(\d\);','' -replace 'stop_data_button_Callback\(.*?\);',''
 $acc=$acc -replace 'handles.info_text.String=','vd_hint=' -replace 'global h_acc','global vd_hint h_acc'
 [IO.File]::WriteAllText("$work\get_acc.m",$acc,$utf8)
+$still10=Get-OriginalBlock 'function still=is_still(' 'function get_acc('
+[IO.File]::WriteAllText("$work\is_still.m",$still10,$utf8)
+foreach($name in @('get_gyrWithSpeed','get_gyrWithStill')){
+    $next=if($name -eq 'get_gyrWithSpeed'){'get_gyrWithStill'}else{'get_gyrWithMotor'}
+    $gyr=Get-OriginalBlock "function $name(" "function $next("
+    $gyr=$gyr -replace 'VDWap.HubRing\(\d\);','' -replace '(?m)^\s*set\(\s*h_gyr.*$','' -replace 'drawnow;',''
+    [IO.File]::WriteAllText("$work\$name.m",$gyr,$utf8)
+}
+$magFix=Get-OriginalBlock 'data=mag_data(:,Node_need(ii)*10+(7:9));' 'cangood=1;'
+$accFix=Get-OriginalBlock 'data=acc_data(:,Node_need(ii)*10+(1:3));' 'cangood=1;'
+$repair="function [b,Y,sd]=original_repair(D,mag)`nii=1;Node_need=0;`nif mag`nmag_data=[zeros(size(D,1),6) D];`n"+$magFix+"`nb=MO;Y=Mout{ii};`nelse`nacc_data=D;`n"+$accFix+"`nb=AO;Y=data_out;`nend`nsd=std_back;`nend"
+[IO.File]::WriteAllText("$work\original_repair.m",$repair,$utf8)
 $mag=Get-OriginalBlock 'function get_mag(' 'function FirstCalibration_Callback('
 $mag=$mag -replace 't=toc;','global vd_time; t=vd_time;' -replace 'VDWap.HubRing\(\d\);','' -replace 'stop_data_button_Callback\(.*?\);',''
 $mag=$mag -replace 'handles.info_text.String=','vd_hint=' -replace 'set\(h_mag,.*',''

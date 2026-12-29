@@ -80,6 +80,8 @@ MotorResult motor(const Matrix& d, int circles) {
 Analysis analyzeMotion(const Session& s) {
     Analysis a;
     a.selection = selectSamples(s);
+    if (a.selection.missing)
+        a.warnings << "存在丢帧或采集中断，结果仅作诊断";
     require(s.width == 15, "需要 QuaRawTime 记录");
     for (int id : s.nodes) {
         if (s.task == "angle") {
@@ -127,6 +129,80 @@ Analysis analyzeMotion(const Session& s) {
     }
     return a;
 }
+static const QStringList names{"gyr8000", "gyr24000", "gyr36000", "static"};
+Session joinGyro(const GyroSegments& sources, bool time, const std::array<double, 3>& measured,
+                 int motorId) {
+    Session joined;
+    joined.task = "gyroCombined";
+    QJsonArray parts;
+    for (int k = 0; k < 4; ++k)
+        if (auto& s = sources[k]) {
+            s->check();
+            require(s->task == names[k] && s->width == 15 && s->size() > 0, "档位与记录不符");
+            if (parts.isEmpty()) {
+                joined.nodes = s->nodes;
+                joined.model = s->model;
+                joined.hz = s->hz;
+                joined.options["device"] = s->options["device"];
+            }
+            require(joined.nodes == s->nodes && joined.model == s->model && joined.hz == s->hz &&
+                        joined.options["device"] == s->options["device"],
+                    "各档设备、节点和频率必须一致");
+            double shift = joined.batches.empty() ? 0. : joined.batches.back().t;
+            parts.append(QJsonObject{{"slot", k},
+                                     {"count", qint64(s->batches.size())},
+                                     {"shift", shift},
+                                     {"options", s->options}});
+            // 外层批次时标单调。行内主机、传感器时钟仍保留各段原点，回归时分别归零。
+            for (auto batch : s->batches) {
+                batch.t += shift;
+                joined.batches.push_back(std::move(batch));
+            }
+        }
+    require(!parts.isEmpty(), "请选择已收集的档位");
+    bool complete = std::all_of(measured.begin(), measured.end(),
+                                [](double v) { return std::isfinite(v) && v > 0; });
+    const auto& actual = complete ? measured : speeds;
+    joined.options["parts"] = parts;
+    joined.options["time"] = time;
+    joined.options["motorId"] = motorId;
+    joined.options["measured"] = complete;
+    joined.options["speeds"] = QJsonArray{actual[0], actual[1], actual[2]};
+    return joined;
+}
+GyroSegments splitGyro(const Session& s) {
+    auto parts = s.options["parts"].toArray();
+    require(s.task == "gyroCombined" && s.width == 15 && !parts.isEmpty() && parts.size() <= 4,
+            "缺少联合校准分段");
+    GyroSegments sources{};
+    size_t pos = 0;
+    int prev = -1;
+    for (auto val : parts) {
+        auto p = val.toObject();
+        int k = p["slot"].toInt(-1), n = p["count"].toInt(-1);
+        require(k > prev && k < 4 && n > 0 && size_t(n) <= s.batches.size() - pos, "分段边界异常");
+        prev = k;
+        auto x = std::make_shared<Session>();
+        x->nodes = s.nodes;
+        x->model = s.model;
+        x->hz = s.hz;
+        x->task = names[k];
+        x->options = p["options"].toObject();
+        x->batches.assign(s.batches.begin() + pos, s.batches.begin() + pos + n);
+        for (auto& b : x->batches)
+            b.t -= p["shift"].toDouble();
+        pos += n;
+        sources[k] = x;
+    }
+    require(pos == s.batches.size(), "联合记录含未归属批次");
+    return sources;
+}
+Analysis replayGyro(const Session& s) {
+    auto v = s.options["speeds"].toArray();
+    require(v.size() == 3, "缺少速度设置");
+    return combineGyro(splitGyro(s), s.options["time"].toBool(),
+                       {v[0].toDouble(), v[1].toDouble(), v[2].toDouble()});
+}
 Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, bool time,
                      const std::array<double, 3>& speed) {
     Analysis a;
@@ -142,8 +218,11 @@ Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, boo
             require(selected.done && !selected.missing, "所选档位未完成或缺帧");
             a.selection.accepted += selected.accepted;
             a.selection.faces += selected.faces;
+            a.selection.mask.insert(a.selection.mask.end(), selected.mask.begin(),
+                                    selected.mask.end());
         }
     require(base, "请选择已收集的速度档或静止段");
+    a.selection.done = true;
     for (int id : base->nodes) {
         GyroData data;
         data.time = time;

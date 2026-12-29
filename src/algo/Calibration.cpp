@@ -176,6 +176,16 @@ Fit gyro(const GyroData& d) {
     return f;
 }
 Analysis analyze(const Session& s) {
+    s.check();
+    if (s.task == "view") {
+        Analysis view;
+        view.selection = selectSamples(s);
+        if (view.selection.missing)
+            view.warnings << "有丢帧、帧校验错误或采集中断，详见采集统计";
+        return view;
+    }
+    if (s.task == "gyroCombined")
+        return replayGyro(s);
     if (s.task == "basic" || s.task == "detectStatic" || s.task == "detectDynamic")
         return diagnose(s);
     if (s.task == "angle" || s.task == "motor")

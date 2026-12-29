@@ -1,5 +1,6 @@
 #include "protocol/Device.h"
 #include "algo/Selection.h"
+#include "core/RecordingQueue.h"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QFileInfo>
@@ -237,7 +238,7 @@ Session Device::collect(Session s, QString path, std::atomic_int& stop,
             gyro.append(x);
         s.options["oldG"] = gyro;
     }
-    Recorder file(path, s);
+    RecordingQueue file(path, s);
     Decoder decoder(s);
     Selector selector(s);
     QElapsedTimer t;
@@ -329,14 +330,22 @@ Session Device::collect(Session s, QString path, std::atomic_int& stop,
     } catch (std::exception& e) {
         failure = e.what();
     }
-    file.finish();
     started = false;
     try {
         stopStreaming(addresses);
-    } catch (...) {
+    } catch (const std::exception& e) {
         close();
-        throw;
+        failure += " 停止上送失败，已断开 " + QString::fromUtf8(e.what());
     }
+    QJsonObject stats{{"frames", p.frames},
+                      {"errors", p.errors},
+                      {"gaps", p.gaps},
+                      {"backlogBytes", p.backlog},
+                      {"queueBatches", file.peak()},
+                      {"maxBatchMs", p.ms},
+                      {"incomplete", !failure.isEmpty() || stop == 2}};
+    file.finish(stats);
+    s.options["capture"] = stats;
     require(failure.isEmpty(), failure);
     return s;
 }

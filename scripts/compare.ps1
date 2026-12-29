@@ -1,5 +1,5 @@
 param([string]$Source="$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717",
-      [string]$Recording,[string]$Matlab='matlab.exe',[string]$Tool)
+      [string]$Recording,[string]$Matlab='matlab.exe',[string]$Tool,[string]$Task)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(!$Tool){$Tool=Join-Path $root 'build\release\bin\vdtool.exe'}
@@ -7,7 +7,8 @@ $qt=if($env:VD_QT_ROOT){$env:VD_QT_ROOT}else{'C:\Qt\6.9.3\msvc2022_64'}
 $env:PATH="$qt\bin;$env:PATH"
 $dir=Join-Path $root ('local\compare-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 if($Recording){
-    & $Tool replay $Recording "$dir\cpp"
+    if($Task){& $Tool replay $Recording "$dir\cpp" $Task}
+    else{& $Tool replay $Recording "$dir\cpp"}
 }else{
     & $Tool example "$dir\cpp"
 }

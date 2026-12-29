@@ -8,6 +8,11 @@ struct MotorResult {
 MotorResult motor(const Matrix& data, int circles);
 Vec angleError(const Matrix& quaternions);
 Analysis analyzeMotion(const Session& s);
+using GyroSegments = std::array<std::shared_ptr<Session>, 4>;
+Session joinGyro(const GyroSegments& sources, bool time, const std::array<double, 3>& measured,
+                 int motorId);
+GyroSegments splitGyro(const Session& s);
+Analysis replayGyro(const Session& s);
 Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, bool time,
                      const std::array<double, 3>& speed);
 } // namespace vd

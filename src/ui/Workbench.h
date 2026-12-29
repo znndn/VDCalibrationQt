@@ -1,8 +1,8 @@
 #pragma once
 #include "core/Report.h"
 #include "protocol/Device.h"
-#include <QThread>
 #include <QObject>
+#include <QThread>
 #include <memory>
 class MainWindow;
 class QMenu;
@@ -30,16 +30,17 @@ class Workbench : public QObject {
     std::shared_ptr<vd::Analysis> analysis;
     bool busy = false;
     QThread serial;
-    vd::Device* connection=nullptr;
+    vd::Device* connection = nullptr;
     vd::DeviceInfo device;
     vd::Backup baseline;
     QString backupPath;
     std::atomic_int stop{0};
-    bool recording=false,paused=false,canApply=false,closeRequested=false;
-    std::array<std::shared_ptr<vd::Session>,4> segments;
-    std::array<double,3> measured{};
+    bool recording = false, paused = false, canApply = false, closeRequested = false;
+    std::array<std::shared_ptr<vd::Session>, 4> segments;
+    std::array<double, 3> measured{};
+    int measuredId = -1;
     QString motorFile;
-    void command(std::function<void()> work,std::function<void()> done,bool stream=false);
+    void command(std::function<void()> work, std::function<void()> done, bool stream = false);
     void connectDevice();
     void disconnectDevice();
     void loadBackup();

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(VDCalibrationQt
-    VERSION 0.1.0
+    VERSION 0.9.0
     DESCRIPTION "VDCalibrationTools Qt 6 QWidgets Refactor"
     LANGUAGES CXX
 )
@@ -86,7 +86,7 @@ if(QT_VERSION_MAJOR EQUAL 6)
     qt_finalize_executable(VDCalibrationQt)
 endif()
 include(CTest)
-add_library(vdcore STATIC src/core/Session.cpp)
+add_library(vdcore STATIC src/core/Session.cpp src/core/RecordingQueue.cpp)
 target_include_directories(vdcore PUBLIC src)
 target_link_libraries(vdcore PUBLIC Qt6::Core)
 target_link_libraries(VDCalibrationQt PRIVATE vdcore)
@@ -103,6 +103,7 @@ if(BUILD_TESTING)
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endfunction()
     vd_test(session)
+    vd_test(recording)
     add_test(NAME smoke COMMAND VDCalibrationQt --smoke-test)
     set_tests_properties(smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
@@ -126,7 +127,7 @@ endif()
 target_link_libraries(vdcore PUBLIC Eigen3::Eigen)
 target_sources(vdcore PRIVATE src/algo/Selection.cpp src/algo/Calibration.cpp)
 target_sources(vdcore PRIVATE src/core/Report.cpp)
-add_executable(vdtool src/cli.cpp)
+add_executable(vdtool src/cli.cpp src/core/Fixtures.cpp)
 add_executable(vdrecord src/record.cpp)
 target_link_libraries(vdrecord PRIVATE vdcore Qt6::SerialPort)
 target_sources(vdcore PRIVATE src/protocol/Protocol.cpp src/algo/Motion.cpp)

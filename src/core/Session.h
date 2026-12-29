@@ -41,7 +41,7 @@ class Recorder {
   public:
     Recorder(const QString& file, const Session& meta);
     void append(const Batch& b);
-    void finish();
+    void finish(const QJsonObject& stats = {});
 
   private:
     void write(const QJsonObject& obj);

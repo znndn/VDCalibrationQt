@@ -1,5 +1,7 @@
 #include "core/Report.h"
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QTextStream>
 #include <cmath>
 
@@ -21,6 +23,20 @@ QString summary(const Session& s, const Analysis& a) {
         << " 列/节点\n"
         << "输入 " << s.size() << " 行   " << s.batches.size() << " 批   入选 "
         << a.selection.accepted << " 行   完成 " << a.selection.faces << " 面\n";
+    if (s.options.contains("capture")) {
+        auto c = s.options["capture"].toObject();
+        out << "收帧 " << c["frames"].toInteger() << "  错误 " << c["errors"].toInteger()
+            << "  缺帧 " << c["gaps"].toInteger() << "  峰值积压 " << c["backlogBytes"].toInteger()
+            << " B  录制队列峰值 " << c["queueBatches"].toInt() << " 批  最慢批次 "
+            << c["maxBatchMs"].toDouble() << " ms\n";
+    }
+    if (s.task == "gyroCombined") {
+        out << "电机 " << s.options["motorId"].toInt() << "  "
+            << (s.options["measured"].toBool() ? "实测" : "默认") << " rad/s";
+        for (auto v : s.options["speeds"].toArray())
+            out << "  " << v.toDouble();
+        out << "\n";
+    }
     for (auto& n : a.results) {
         auto& f = n.fit;
         out << "\n节点 " << n.id << "    模长 RMSE   " << f.rmse(false) << " → " << f.rmse(true)
@@ -35,9 +51,23 @@ QString summary(const Session& s, const Analysis& a) {
     return text;
 }
 void report(const QString& dir, const Session& s, const Analysis& analysis) {
+    s.check();
     require(QDir().mkpath(dir), "无法创建报告目录");
     QString prefix = QDir(dir).filePath(s.task);
     saveFile(prefix + ".txt", summary(s, analysis).toUtf8());
+    saveFile(prefix + ".options.json", QJsonDocument(s.options).toJson());
+    if (s.task == "gyroCombined") {
+        auto used = s.options["speeds"].toArray(), parts = s.options["parts"].toArray();
+        Matrix boundaries(parts.size(), 7);
+        int i = 0;
+        for (auto item : parts) {
+            auto p = item.toObject();
+            boundaries.row(i++) << p["slot"].toInt() + 1, p["count"].toInt(),
+                int(s.options["time"].toBool()), int(s.options["measured"].toBool()),
+                used.at(0).toDouble(), used.at(1).toDouble(), used.at(2).toDouble();
+        }
+        saveFile(prefix + ".parts.csv", csv(boundaries));
+    }
     for (auto it = analysis.extra.begin(); it != analysis.extra.end(); ++it)
         saveFile(
             prefix + "_" + QString::number(it.key()) +

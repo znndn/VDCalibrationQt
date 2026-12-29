@@ -65,6 +65,7 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
                 auto params = importParams(file);
                 auto id = widget<QLineEdit>("motorIdEdit")->text().toInt();
                 measured = params.motors.value(id);
+                measuredId = id;
                 QString report = QString("载入 %1 个参数节点，CanAll.need 掩码 %2，电机数 %3\n")
                                      .arg(params.values.size())
                                      .arg(params.need)
@@ -164,6 +165,8 @@ void Workbench::preview() {
     if (!previewAllowed())
         return;
     source = Source::Preview;
+    segments = {};
+    canApply = false;
     session.reset();
     analysis.reset();
     ui.showEdit->clear();
@@ -218,12 +221,11 @@ void Workbench::offline(const QString& path) {
     run(
         [path, s, a] {
             *s = path.isEmpty() ? example() : Session::load(path);
-            if (s->task != "view")
-                try {
-                    *a = analyze(*s);
-                } catch (std::exception& e) {
-                    a->warnings << e.what();
-                }
+            try {
+                *a = analyze(*s);
+            } catch (std::exception& e) {
+                a->warnings << e.what();
+            }
         },
         [this, s, a] {
             session = s;
@@ -356,6 +358,7 @@ void Workbench::exportData() {
 void Workbench::calculate(QString task) {
     if (!session)
         return;
+    canApply = false;
     auto output = std::make_shared<Analysis>();
     run(
         [s = session, output, task] {
@@ -364,6 +367,7 @@ void Workbench::calculate(QString task) {
             *output = analyze(copy);
         },
         [this, output, task] {
+            session = std::make_shared<Session>(*session);
             session->task = task;
             analysis = output;
             canApply = false;
@@ -656,7 +660,7 @@ void Workbench::start(QString task) {
         [this, meta, full, path, result, notify] {
             *full = connection->collect(meta, path, stop, notify);
             try {
-                if (stop != 2 && meta.task != "view")
+                if (stop != 2)
                     *result = analyze(*full);
                 else
                     result->selection = selectSamples(*full);
@@ -699,17 +703,22 @@ void Workbench::finishGyro() {
     }
     auto result = std::make_shared<Analysis>();
     bool time = widget<QCheckBox>("timeCalCheck")->isChecked();
-    auto speed = measured;
-    run([result, list, time, speed] { *result = combineGyro(list, time, speed); },
-        [this, result, time, list] {
-            session = std::make_shared<Session>(
-                **std::find_if(list.begin(), list.end(), [](auto& s) { return bool(s); }));
-            session->task = "gyroCombined";
-            session->options["time"] = time;
+    canApply = false;
+    int id = widget<QLineEdit>("motorIdEdit")->text().toInt();
+    auto speed = id == measuredId ? measured : std::array<double, 3>{};
+    auto joined = std::make_shared<Session>();
+    run(
+        [result, list, time, speed, joined, id] {
+            *joined = joinGyro(list, time, speed, id);
+            *result = analyze(*joined);
+        },
+        [this, result, joined] {
+            session = joined;
             analysis = result;
             canApply = source == Source::Live;
             showResults();
-            log("已按选择的速度与静止段联合求解");
+            log(session->options["measured"].toBool() ? "已用当前电机三档实测速度"
+                                                      : "电机实测不全或 ID 变化，本次均用默认速度");
         });
 }
 void Workbench::motorParams(bool save) {
@@ -751,6 +760,7 @@ void Workbench::motorParams(bool save) {
         int i = 0;
         for (auto k : {"8000", "24000", "36000"})
             measured[i++] = motor[k].toObject()["MotorSpeed"].toDouble();
+        measuredId = id;
         log(QString("电机 %1   8000 / 24000 / 36000   %2 / %3 / %4 rad/s   缺档则全部回退默认")
                 .arg(id)
                 .arg(measured[0])

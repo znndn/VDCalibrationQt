@@ -1,3 +1,4 @@
+#include "core/Fixtures.h"
 #include "core/Legacy.h"
 #include "core/Report.h"
 #include "protocol/Protocol.h"
@@ -38,16 +39,19 @@ int main(int argc, char** argv) {
             if (!QFile::exists(file))
                 example().save(file);
         } else if (action == "example") {
-            for (QString task :
-                 {"acc", "mag", "repairMag", "gyr8000", "gyr24000", "gyr36000", "static"}) {
+            for (QString task : {"acc", "mag", "repairMag", "repairAcc", "repairGyr", "gyr8000",
+                                 "gyr24000", "gyr36000", "static"}) {
                 auto s = example(task);
                 auto a = analyze(s);
                 report(path, s, a);
                 out << summary(s, a) << "\n";
                 s.save(QDir(path).filePath(task + ".vdr"));
             }
-        } else if (action == "replay" && args.size() == 4) {
+            interoperabilityExamples(path);
+        } else if (action == "replay" && (args.size() == 4 || args.size() == 5)) {
             auto s = Session::load(path);
+            if (args.size() == 5)
+                s.task = args[4];
             auto a = analyze(s);
             report(args[3], s, a);
             out << summary(s, a);

@@ -1,14 +1,35 @@
-# 交接记录
+# 现场交接 · 2026-12-29 阶段版
 
-基线 de50f28，feature/vd-calibration。私有 origin 已核对。原 Debug 冒烟通过，基线 CTest 为 0。
-第一阶段 ad84b73。已用独立 MATLAB 进程实测 Full 60 Hz 全套，备份及短记录见 local/probe-20261229-164223。首次 ACC 只完成一面后断流，已释放 COM3 给原工具。不得自动重连。
-第二阶段可运行 build/debug/bin/vdtool.exe example build/new-case，随后 scripts/reference.ps1 -InputDir build/new-case。Qt 记录菜单提供离线示例和报告。
-本地数据放 local，原工程、串口记录和真实参数均不入库。
-第三阶段基准切换为 Downloads/出厂校准Full+mHand20260717。scripts/reference.ps1 从配套 mlappinstall 仅提取 FunctionBase 必需依赖。Release 8 项通过。运行 scripts/provision.ps1 在当前账户生成受 Windows 保护的协议配置，拉代码做合成回放不需要它。
-8000/ID01 录制约 1771°，按异常样本保留。待用户确认恢复现场后使用 24000/10 圈；本次没有写设备。
-实机入口已接至 Workbench。连接在后台线程执行，需按设备信息确认，采集写入 Documents/VDCalibrationQt。下发默认预览，先备份，实机未写。Windows SDK 的 wincrypt.h 依赖 windows.h，保留二者之间的注释以防格式化重排。
-第四阶段以新版 1229.2 为准，已补诊断、修复、MAT 互转、X1 Link、独立只读 vdrecord，以及 scripts/compare.ps1。Release 冒烟及 10 项 CTest 通过。
-- local/acc-20261229-181558/qua.vdr 已采满 24 面。10125 行，2264 行入选，27 节点，82 份比较通过。运行 .\scripts\compare.ps1 -Recording local/acc-20261229-181558/qua.vdr。
-- local/motor-20261229-180544/qua.vdr 电机 01，24000 档，用户确认 10 圈。速度 0.5190214003 rad/s，比例 0.998176294，误差 8.94225°。
-- local/qt-20261229-1826 下 Qt 原生 Full 三种模式各 242 行，before 缺 6 帧，另两种无序号缺口。原生备份与 MATLAB 共 783 个字段完全一致。Full v3 应答在还原后校验，5/8 的 D3 外层 0x14 与实际长度不符，已按实测加特例和测试。
-- 设备已释放，全程没有写入。后续继续离线对照、套件验证与打包。
+开发分支 feature/vd-calibration，私有 origin 已核对。基线 de50f28，保留了中途的 be84b5c。以新版“出厂校准Full+mHand20260717”（fig 1229.2）为准。此次未写入、未 Reset、未恢复参数。COM3 已释放，当前只做离线工作。
+
+## 下次从这里继续
+
+1. git status -sb，确认分支与本地改动。运行 ctest --test-dir build/release --output-on-failure --no-tests=error。缺构建目录时按 README 重建。
+2. 先跑 .\scripts\compare.ps1，验证合成数据和 MATLAB 路径。带回经批准的记录后，可跑 .\scripts\compare.ps1 -Recording local/acc-20261229-181558/qua.vdr。未授权转移现场记录时，只跑合成用例。
+3. 明天优先补 MAG。再次核对设备、电量、线缆、端口及原工具已断开。操作员确认就绪后才现场采集。两段均选非连续 ID 1、4，整套改变朝向，覆盖多个方向。每段约 36 秒，前 5 秒准备，按提示开始和结束。不用电机。前一段 QuaRawTime 15 列，后一段校准后 10 列。原工具出厂 get_mag 以 10 列筛选，求解取 15 列。比较掩码、九参数与逐轴残差，差异未决时保留出厂 MAG 写入禁用。
+4. 接着验证 GYR 动态多面、其他速度档与实测速度回退、异常检测和修复阈值、连接中断、版本读取及真实 UI 流程。电机由操作员控制。未取得本次明确确认，禁止写入、修复下发、清空、Reset 或恢复。真机验收另行安排。
+5. 记录有实际时间与批次。原 MATLAB 的半帧清空只在核对原版录制时复现。Qt 新增后台写盘队列后尚未再次上机，应重点观察帧序缺口和队列峰值。
+
+## 本地证据
+
+现场资料均在 local，默认不随 Git 或试用包分发。
+
+|相对目录|内容|
+|---|---|
+|probe-20261229-164223|原 MATLAB Full 初始 Raw/Time 备份 backup.mat 与三模式短记录|
+|acc-20261229-181558|有效 24 面，qua.vdr、原始 selected.mat、27 组参数及收发日志|
+|compare-20261229-181913-457|ACC 的 cpp、matlab 和 comparison.txt，82 项通过|
+|static-20261229-164320、compare-20261229-182950-220|静止 GYR，2088 行入选 1000 行，55 项通过|
+|motor-20261229-180544、compare-20261229-183353-004|01 电机 24000 档，10 圈，有效。后者是姿态误差对照|
+|qt-20261229-1826|Qt 原生只读，original.vdbackup 及 before、after、qua.vdr 各 242 行|
+|compare-20261229-183112-013|合成对照，64 项通过，包括 11 组指令、分块尾块和联合 GYR|
+|mag-20261229-165211|静置记录，缺运动，不能用于磁场标定|
+|motor-20261229-165802|8000 档约 1771°，不纳入实测速度|
+|acc-20261229-164409、acc-20261229-181029|一面与十面中断记录，仅作异常测试|
+
+## 里程碑
+
+- ad84b73 建立会话录制与参考导出。e3b882b 实现离线计算与 MATLAB 对照。
+- 08abdcd 切到新版协议与电机分析。bfcf534 接通 Qt 串口工作线程、权限和备份写入预览。
+- 1a78826 开放新版 X1 Link，补齐组应答校验、诊断、修复及 MAT 互转。Full v3 的 Raw/Time 应答按还原数据校验，5/8 组 D3 外层少报 10 字节，特例限于对应地址、指令、长度与校验全部匹配。
+- 本阶段补了多段 GYR 可重放记录、读写组帧逐字节比对、异步录制、压力测试与部署后离屏插件。保留 wincrypt.h 前注释，避免格式化时排到 windows.h 前面。

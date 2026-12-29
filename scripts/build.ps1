@@ -60,9 +60,11 @@ if ($Deploy) {
     $windeployqt = Join-Path $qtBin "windeployqt.exe"
     $deployFlag = if ($Config -eq "Debug") { "--debug" } else { "--release" }
     Write-Host "[build.ps1] Deploying Qt runtime ($deployFlag)..."
-    & $windeployqt $deployFlag --no-translations $exe
+    & $windeployqt $deployFlag --no-translations --no-compiler-runtime --no-opengl-sw --no-system-dxc-compiler --no-system-d3d-compiler $exe
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
+    $offscreen = if ($Config -eq 'Debug') { 'qoffscreend.dll' } else { 'qoffscreen.dll' }
+    Copy-Item -LiteralPath "$qtRoot\plugins\platforms\$offscreen" -Destination "$buildDir\bin\platforms" -Force
     Write-Host "[build.ps1] Deploy DONE."
 }

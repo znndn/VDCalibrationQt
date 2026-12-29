@@ -190,6 +190,11 @@ Selection selectSamples(const Session& s) {
     Selector selector(s);
     for (auto& b : s.batches)
         selector.add(b);
-    return selector.result();
+    auto result = selector.result();
+    const auto stats = s.options["capture"].toObject();
+    if (stats["incomplete"].toBool() || stats["errors"].toInteger() > 0 ||
+        stats["gaps"].toInteger() > 0)
+        ++result.missing;
+    return result;
 }
 } // namespace vd
