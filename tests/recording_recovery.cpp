@@ -45,7 +45,8 @@ static void interrupted(const QTemporaryDir& dir) {
     auto joined = joinGyro(parts, true, {}, 1);
     joined.options["capture"] = s.options["capture"];
     mustFail([&] { analyze(joined); }, "interrupted combined replay");
-    s.task = "basic";
+    s = example("basic");
+    s.options["capture"] = QJsonObject{{"incomplete", true}};
     mustFail([&] { analyze(s); }, "interrupted diagnostics graded");
     for (auto key : {"errors", "gaps"}) {
         original.options["capture"] = QJsonObject{{key, 1}};
@@ -101,6 +102,11 @@ static void batchOrder(const QTemporaryDir& dir) {
     reject(all + lines.last() + '\n');
     reject(body + "{\"end\":7,\"samples\":14}\n");
     reject(body + "{\"end\":7,\"samples\":13,\"capture\":{\"incomplete\":\"true\"}}\n");
+    reject(QByteArray(all).replace("\"model\":2,", ""));
+    reject(QByteArray(all).replace("\"options\":{}", "\"options\":{\"synthetic\":0}"));
+    reject(QByteArray(all).replace("\"rx\":\"\"", "\"rx\":32"));
+    reject(QByteArray(all).replace("\"end\":7", "\"end\":7,\"rows\":[]"));
+    reject(QByteArray(all).replace("\"task\":\"view\"", "\"task\":\"repairAcc\""));
     auto outOfOrder = lines;
     outOfOrder.swapItemsAt(2, 7);
     reject(outOfOrder.join('\n') + '\n' + QJsonDocument(footer).toJson(QJsonDocument::Compact));

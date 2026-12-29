@@ -1,3 +1,4 @@
+#include "algo/Motion.h"
 #include "core/Fixtures.h"
 #include "core/Legacy.h"
 #include "core/MagStride.h"
@@ -7,16 +8,53 @@
 #include <QDir>
 #include <QTextStream>
 using namespace vd;
+static void combine(const QStringList& args, QTextStream& out) {
+    require(args.size() >= 4, "vdtool combine NEW_DIR [--time] [--motor MAT ID] SEGMENT.vdr ...");
+    QDir dest(args.at(2));
+    require(!QFileInfo::exists(dest.absolutePath()), "联合结果需新的输出目录");
+    GyroSegments parts{};
+    bool time = false;
+    std::array<double, 3> speed{};
+    int motor = -1;
+    for (int i = 3; i < args.size(); ++i) {
+        auto arg = args.at(i);
+        if (arg == "--time") {
+            time = true;
+        } else if (arg == "--motor") {
+            require(i + 2 < args.size() && motor < 0, "请提供一份电机 MAT 和电机编号");
+            auto file = args.at(++i);
+            bool ok = false;
+            motor = args.at(++i).toInt(&ok);
+            require(ok && motor >= 0, "电机编号无效");
+            speed = importParams(readMat(file)).motors.value(motor);
+        } else {
+            auto part = std::make_shared<Session>(Session::load(arg));
+            int slot = gyroSlot(part->task);
+            require(slot >= 0 && !parts[slot], "联合校准只接收不重复的 GYR 档位或静止段");
+            parts[slot] = std::move(part);
+        }
+    }
+    auto s = joinGyro(parts, time, speed, motor);
+    auto a = analyze(s);
+    require(a.complete(s) && QDir().mkpath(dest.absolutePath()),
+            "联合校准未完成或无法创建输出目录");
+    s.save(dest.filePath("gyroCombined.vdr"));
+    report(dest.absolutePath(), s, a);
+    out << summary(s, a);
+}
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     auto args = app.arguments();
     QTextStream out(stdout);
     try {
         require(args.size() >= 3, "vdtool example DIR | replay FILE DIR | mag-stride FILE NEW_DIR "
-                                  "| compare DIR MATLAB_RESULTS");
+                                  "| compare DIR MATLAB_RESULTS | combine NEW_DIR [--time] "
+                                  "[--motor MAT ID] SEGMENT.vdr ...");
         auto action = args[1];
         QString path = args[2];
-        if (action == "params") {
+        if (action == "combine") {
+            combine(args, out);
+        } else if (action == "params") {
             auto file = readMat(path);
             auto data = importParams(file);
             out << "nodes=" << data.nodes.size() << " values=" << data.values.size()

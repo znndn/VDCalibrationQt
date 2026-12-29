@@ -455,9 +455,6 @@ QString captureFile(QString kind, QString suffix) {
     return home + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz") + "-" + kind +
            suffix;
 }
-int segmentIndex(QString task) {
-    return int(QStringList{"gyr8000", "gyr24000", "gyr36000", "static"}.indexOf(task));
-}
 const char* checks[] = {"g8000Check", "g24000Check", "g36000Check", "staticCalCheck"};
 } // namespace
 
@@ -729,7 +726,7 @@ void Workbench::start(QString task) {
         true);
 }
 void Workbench::remember() {
-    int i = segmentIndex(session->task);
+    int i = gyroSlot(session->task);
     if (i < 0)
         return;
     segments[i] = session;
@@ -1032,7 +1029,7 @@ void Workbench::modeAction(const QString& name) {
         calculate("angle");
         return;
     }
-    if (name == "完成" && session && segmentIndex(session->task) >= 0) {
+    if (name == "完成" && session && gyroSlot(session->task) >= 0) {
         finishGyro();
         return;
     }

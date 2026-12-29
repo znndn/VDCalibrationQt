@@ -81,13 +81,24 @@ bool Session::captureOk() const {
 }
 void Session::check() const {
     validateCapture(options["capture"]);
-    require(!task.isEmpty() && task.size() <= 32 &&
-                std::all_of(task.cbegin(), task.cend(),
-                            [](QChar c) { return c.isLetterOrNumber() && c.unicode() < 128; }),
-            "任务名称无效");
+    for (auto key : {"synthetic", "gym", "time", "correctMagStride", "estimated"})
+        require(!options.contains(key) || options[key].isBool(),
+                QString("无效布尔选项 %1").arg(key));
+    require(!options.contains("device") || options["device"].isString(), "设备标识无效");
     require((mode == "qua" && width == 15) ||
                 ((mode == "before" || mode == "after") && width == 10),
             "记录模式和列数不一致");
+    static const QStringList raw{"acc",    "mag",          "gyr8000", "gyr24000", "gyr36000",
+                                 "static", "gyroCombined", "motor",   "angle"};
+    static const QStringList corrected{"repairAcc", "repairGyr", "repairMag", "detectStatic",
+                                       "detectDynamic"};
+    require(
+        task == "view" || (task == "basic" && mode == "before") ||
+            (raw.contains(task) && mode == "qua") || (corrected.contains(task) && mode == "after"),
+        QString("任务 %1 与记录模式 %2 不匹配，检查出厂、校准后或原始检测布局").arg(task, mode));
+    require(task == "gyroCombined" || !options.contains("parts"), "联合 GYR 必须按分段回放");
+    require(task != "repairGyr" || !options["time"].toBool(),
+            "GYR 修复没有双时钟，不能计算时间比例");
     require((width == 10 || width == 15) && hz > 0 && hz <= 10000 && !nodes.empty(),
             "检查记录布局、频率与节点列表");
     int prev = -1;
@@ -118,11 +129,12 @@ void Recorder::write(const QJsonObject& obj) {
     require(file.write(line) == line.size() && file.flush(), "录制落盘失败 " + file.errorString());
 }
 void Recorder::append(const Batch& b) {
+    require(file.isOpen(), "录制已结束");
     require(std::isfinite(b.t) && b.t >= last, "主机时间倒退");
     last = b.t;
     QJsonArray data;
     for (auto& r : b.rows) {
-        require(int(r.samples.size()) == nodes, "录制节点数变化");
+        require(int(r.samples.size()) == nodes && r.present <= 0x7fffffff, "录制节点数或掩码异常");
         QJsonArray a{qint64(r.present), r.tail};
         for (auto& sample : r.samples)
             for (int j = 0; j < width; ++j) {
@@ -139,6 +151,8 @@ void Recorder::append(const Batch& b) {
     ++count;
 }
 void Recorder::finish(const QJsonObject& stats) {
+    require(file.isOpen(), "录制已结束");
+    validateCapture(stats);
     write({{"end", count}, {"samples", rows}, {"capture", stats}});
     file.close();
 }
@@ -154,7 +168,8 @@ Session Session::load(const QString& path) {
     auto h = json(f.readLine());
     require(h["vdr"].toInt() == 1, "未知记录版本");
     Session s;
-    s.model = SuitType(h["model"].toInt());
+    require(h["options"].isObject() && h["nodes"].isArray(), "记录头缺少选项或节点");
+    s.model = SuitType(h["model"].toInt(-1));
     s.width = h["width"].toInt();
     s.hz = h["hz"].toDouble();
     s.mode = h["mode"].toString();
@@ -167,7 +182,8 @@ Session Session::load(const QString& path) {
     while (!f.atEnd()) {
         auto line = json(f.readLine());
         if (line.contains("end")) {
-            require(f.atEnd() && line["end"].toInteger(-1) == qint64(s.batches.size()) &&
+            require(f.atEnd() && !line.contains("rows") && !line.contains("t") &&
+                        line["end"].toInteger(-1) == qint64(s.batches.size()) &&
                         line["samples"].toInteger(-1) == s.size(),
                     "尾块或记录总数不一致");
             const auto capture = line.value("capture");
@@ -184,6 +200,7 @@ Session Session::load(const QString& path) {
         require(b.t >= last && line["rows"].isArray(), "批次时间或数据无效");
         last = b.t;
         auto bytes = [&](QString k) {
+            require(line[k].isString(), "缺少收发帧字符串 " + k);
             auto raw = line[k].toString().toLatin1();
             auto v = QByteArray::fromHex(raw);
             require(v.toHex() == raw.toLower(), "收发帧十六进制无效");
@@ -196,6 +213,7 @@ Session Session::load(const QString& path) {
             require(a.size() == 2 + s.nodes.size() * s.width && a[0].toInteger(-1) >= 0 &&
                         a[0].toInteger() <= 0x7fffffff,
                     "解码列数或掩码无效");
+            require(a[1].isDouble() && a[1].toDouble() == a[1].toInt(), "帧尾非整数");
             Row r{quint32(a[0].toInteger()), a[1].toInt(), {}};
             int i = 2;
             r.samples.resize(s.nodes.size());

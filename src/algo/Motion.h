@@ -11,6 +11,7 @@ double measuredMotorSpeed(double speed, double circles);
 Vec angleError(const Matrix& quaternions);
 Analysis analyzeMotion(const Session& s);
 using GyroSegments = std::array<std::shared_ptr<Session>, 4>;
+int gyroSlot(const QString& task);
 Session joinGyro(const GyroSegments& sources, bool time, const std::array<double, 3>& measured,
                  int motorId);
 GyroSegments splitGyro(const Session& s);

@@ -150,26 +150,43 @@ Analysis analyzeMotion(const Session& s) {
     return a;
 }
 static const QStringList names{"gyr8000", "gyr24000", "gyr36000", "static"};
+int gyroSlot(const QString& task) { return int(names.indexOf(task)); }
+static const Session& validateSegments(const GyroSegments& sources) {
+    const Session* first = nullptr;
+    for (int k = 0; k < 4; ++k) {
+        if (!sources[k])
+            continue;
+        const Session& part = *sources[k];
+        part.check();
+        require(gyroSlot(part.task) == k && part.size() > 0, "档位与记录不符或段内无数据");
+        require(part.captureOk(), "所选档位记录中断或缺帧");
+        if (!first)
+            first = &part;
+        require(first->nodes == part.nodes && first->model == part.model && first->hz == part.hz &&
+                    first->options.value("device") == part.options.value("device"),
+                "各档设备、节点和频率必须一致");
+        require(first->options["synthetic"].toBool() == part.options["synthetic"].toBool(),
+                "合成记录不能与现场记录混合");
+    }
+    require(first, "请选择已收集的档位");
+    return *first;
+}
 Session joinGyro(const GyroSegments& sources, bool time, const std::array<double, 3>& measured,
                  int motorId) {
+    const Session& first = validateSegments(sources);
     Session joined;
     joined.task = "gyroCombined";
+    joined.nodes = first.nodes;
+    joined.model = first.model;
+    joined.hz = first.hz;
+    for (auto key : {"device", "synthetic"})
+        if (first.options.contains(key))
+            joined.options[key] = first.options.value(key);
     QJsonArray parts;
     for (int k = 0; k < 4; ++k)
         if (auto& s = sources[k]) {
-            s->check();
-            require(s->task == names[k] && s->width == 15 && s->size() > 0, "档位与记录不符");
-            if (parts.isEmpty()) {
-                joined.nodes = s->nodes;
-                joined.model = s->model;
-                joined.hz = s->hz;
-                joined.options["device"] = s->options["device"];
-            }
-            require(joined.nodes == s->nodes && joined.model == s->model && joined.hz == s->hz &&
-                        joined.options["device"] == s->options["device"],
-                    "各档设备、节点和频率必须一致");
-            if (s->options["synthetic"].toBool())
-                joined.options["synthetic"] = true;
+            if (s->options.value("estimated").toBool())
+                joined.options["estimated"] = true;
             double shift = joined.batches.empty() ? 0. : joined.batches.back().t;
             parts.append(QJsonObject{{"slot", k},
                                      {"count", qint64(s->batches.size())},
@@ -181,8 +198,8 @@ Session joinGyro(const GyroSegments& sources, bool time, const std::array<double
                 joined.batches.push_back(std::move(batch));
             }
         }
-    require(!parts.isEmpty(), "请选择已收集的档位");
-    bool complete = std::all_of(measured.begin(), measured.end(),
+    bool complete = (sources[0] || sources[1] || sources[2]) && motorId >= 0 &&
+                    std::all_of(measured.begin(), measured.end(),
                                 [](double v) { return std::isfinite(v) && v > 0; });
     const auto& actual = complete ? measured : speeds;
     joined.options["parts"] = parts;
@@ -193,6 +210,8 @@ Session joinGyro(const GyroSegments& sources, bool time, const std::array<double
     return joined;
 }
 GyroSegments splitGyro(const Session& s) {
+    s.check();
+    require(s.captureOk(), "联合记录采集中断或缺帧");
     auto parts = s.options["parts"].toArray();
     require(s.task == "gyroCombined" && s.width == 15 && !parts.isEmpty() && parts.size() <= 4,
             "缺少联合校准分段");
@@ -203,6 +222,9 @@ GyroSegments splitGyro(const Session& s) {
         auto p = val.toObject();
         int k = p["slot"].toInt(-1), n = p["count"].toInt(-1);
         require(k > prev && k < 4 && n > 0 && size_t(n) <= s.batches.size() - pos, "分段边界异常");
+        const double shift = p["shift"].toDouble(-1);
+        require(shift == (pos ? s.batches[pos - 1].t : 0.) && p["options"].isObject(),
+                "分段时间偏移或选项异常");
         prev = k;
         auto x = std::make_shared<Session>();
         x->nodes = s.nodes;
@@ -210,32 +232,41 @@ GyroSegments splitGyro(const Session& s) {
         x->hz = s.hz;
         x->task = names[k];
         x->options = p["options"].toObject();
+        require(x->options.value("device") == s.options.value("device") &&
+                    x->options.value("synthetic").toBool() == s.options.value("synthetic").toBool(),
+                "分段设备或数据来源与联合记录不一致");
         x->batches.assign(s.batches.begin() + pos, s.batches.begin() + pos + n);
         for (auto& b : x->batches)
-            b.t -= p["shift"].toDouble();
+            b.t -= shift;
         pos += n;
         sources[k] = x;
     }
     require(pos == s.batches.size(), "联合记录含未归属批次");
+    validateSegments(sources);
     return sources;
 }
 Analysis replayGyro(const Session& s) {
     require(s.captureOk(), "联合记录采集中断或缺帧，无法通过校准");
     auto v = s.options["speeds"].toArray();
-    require(v.size() == 3, "缺少速度设置");
-    return combineGyro(splitGyro(s), s.options["time"].toBool(),
-                       {v[0].toDouble(), v[1].toDouble(), v[2].toDouble()});
+    require(v.size() == 3 && s.options["time"].isBool() && s.options["measured"].isBool(),
+            "缺少速度来源或时间设置");
+    const bool measured = s.options["measured"].toBool();
+    require(!measured || s.options["motorId"].toInt(-1) >= 0, "实测转速缺少电机编号");
+    std::array<double, 3> used{};
+    for (int j = 0; j < 3; ++j) {
+        used[j] = v[j].toDouble();
+        require(std::isfinite(used[j]) && used[j] > 0 && (measured || used[j] == speeds[j]),
+                "三档速度不完整或与标记的默认值不一致");
+    }
+    return combineGyro(splitGyro(s), s.options["time"].toBool(), used);
 }
 Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, bool time,
                      const std::array<double, 3>& speed) {
     Analysis a;
     std::array<Selection, 4> selections;
-    const Session* base = nullptr;
+    const auto& base = validateSegments(sources);
     for (int j = 0; j < 4; ++j)
         if (auto s = sources[j]) {
-            require(!base || (base->nodes == s->nodes && base->model == s->model),
-                    "各档节点和机型必须一致");
-            base = s.get();
             auto& selected = selections[j];
             selected = selectSamples(*s);
             require(selected.done && !selected.missing, "所选档位未完成或缺帧");
@@ -244,9 +275,8 @@ Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, boo
             a.selection.mask.insert(a.selection.mask.end(), selected.mask.begin(),
                                     selected.mask.end());
         }
-    require(base, "请选择已收集的速度档或静止段");
     a.selection.done = true;
-    for (int id : base->nodes) {
+    for (int id : base.nodes) {
         GyroData data;
         data.time = time;
         data.measured = speed;

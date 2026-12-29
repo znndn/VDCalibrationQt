@@ -35,11 +35,16 @@ QString summary(const Session& s, const Analysis& a) {
             << c["maxBatchMs"].toDouble() << " ms\n";
     }
     if (s.task == "gyroCombined") {
-        out << "电机 " << s.options["motorId"].toInt() << "  "
-            << (s.options["measured"].toBool() ? "实测" : "默认") << " rad/s";
+        if (s.options["motorId"].toInt(-1) >= 0)
+            out << "电机 " << s.options["motorId"].toInt() << "  ";
+        const bool custom = s.options["measured"].toBool();
+        out << (custom ? (s.options["synthetic"].toBool() ? "合成指定" : "实测") : "默认")
+            << " rad/s";
         for (auto v : s.options["speeds"].toArray())
             out << "  " << v.toDouble();
         out << "\n";
+        if (!s.options.contains("device") && !s.options["synthetic"].toBool())
+            out << "联合记录没有设备标识，无法核对各档是否来自同一套设备。\n";
     }
     for (auto& n : a.results) {
         auto& f = n.fit;

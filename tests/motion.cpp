@@ -1,9 +1,54 @@
 #include "algo/Motion.h"
 #include "core/Fixtures.h"
+#include <QJsonArray>
 #include <QTemporaryDir>
 #include <iostream>
 #include <numbers>
 using namespace vd;
+template <class F> static void reject(F f, const char* reason) {
+    try {
+        f();
+    } catch (const std::runtime_error&) {
+        return;
+    }
+    throw std::runtime_error(reason);
+}
+static void verifyMetadata(GyroSegments& inputs, Session joined) {
+    auto valid = joined.options;
+    joined.options["speeds"] = QJsonArray{.1736, .5192, .7645};
+    reject([&] { analyze(joined); }, "default flag with custom speeds");
+    joined.options["measured"] = true;
+    joined.options["speeds"] = QJsonArray{.1736, 0, .7645};
+    reject([&] { analyze(joined); }, "missing measured speed");
+    joined.options = valid;
+    auto parts = valid["parts"].toArray();
+    auto p = parts.at(1).toObject();
+    for (auto key : {"shift", "count", "slot", "options"}) {
+        auto bad = p;
+        bad.remove(key);
+        parts[1] = bad;
+        joined.options["parts"] = parts;
+        reject([&] { splitGyro(joined); }, key);
+    }
+    joined.options = valid;
+    joined.options["device"] = "mismatch";
+    reject([&] { splitGyro(joined); }, "inconsistent parent device");
+    inputs[1]->hz = 200;
+    reject([&] { combineGyro(inputs, false, {}); }, "different sample rate");
+    inputs[1]->hz = 100;
+    inputs[1]->options["synthetic"] = false;
+    reject([&] { joinGyro(inputs, true, {}, 0); }, "mixed synthetic and real segments");
+    inputs[1]->options["synthetic"] = true;
+    std::swap(inputs[1], inputs[2]);
+    reject([&] { combineGyro(inputs, false, {}); }, "wrong segment type");
+    std::swap(inputs[1], inputs[2]);
+    auto sample = example("repairAcc");
+    sample.task = "acc";
+    reject([&] { analyze(sample); }, "misclassified After data");
+    sample.task = "repairAcc";
+    sample.batches.front().rows.front().samples.clear();
+    reject([&] { analyze(sample); }, "short row");
+}
 static void verifyMotorEligibility() {
     auto ten = motorExample(10);
     require(!analyze(ten).motorSpeedEligible, "synthetic speed saved");
@@ -88,6 +133,7 @@ int main() {
                     result.selection.mask.size() == size_t(joined.size()) &&
                     !joined.options["measured"].toBool(),
                 "combined replay");
+        verifyMetadata(inputs, joined);
         inputs[0]->nodes = {2, 4};
         try {
             joinGyro(inputs, true, {}, 7);

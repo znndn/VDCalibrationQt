@@ -22,6 +22,7 @@ class Selector {
     Session meta;
     Selection out;
     int window, initial, elapsed = 0;
+    double lastTime = 0;
     bool dynamic, stationary, mag, repair;
     std::deque<Row> history;
     std::vector<Values> sigma, mean;

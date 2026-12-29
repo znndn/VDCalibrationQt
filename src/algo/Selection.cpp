@@ -102,6 +102,16 @@ bool Selector::takeFace(const Row& r) {
     return true;
 }
 void Selector::add(const Batch& b) {
+    require(std::isfinite(b.t) && b.t >= lastTime, "采集批次时间无效或倒退");
+    lastTime = b.t;
+    for (auto& row : b.rows) {
+        require(row.samples.size() == size_t(meta.nodes.size()) && row.present <= 0x7fffffff,
+                "解码节点列数或掩码异常");
+        for (const auto& v : row.samples)
+            require(std::all_of(v.begin(), v.begin() + meta.width,
+                                [](double x) { return std::isfinite(x); }),
+                    "解码样本含非有限值");
+    }
     size_t offset = out.mask.size();
     out.mask.resize(offset + b.rows.size());
     if (out.done || b.rows.empty())

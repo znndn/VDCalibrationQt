@@ -45,12 +45,15 @@ $run = Join-Path $PWD ('local\demo-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
 & "$bin\vdtool.exe" example "$run\examples"
 & "$bin\vdtool.exe" replay "$run\examples\acc.vdr" "$run\acc"
 & "$bin\vdtool.exe" replay "$run\examples\gyroCombined.vdr" "$run\gyro"
+& "$bin\vdtool.exe" combine "$run\two-speeds" --time "$run\examples\gyr8000.vdr" "$run\examples\gyr36000.vdr" "$run\examples\static.vdr"
 & "$bin\vdtool.exe" mag-stride "$run\examples\mag.vdr" "$run\mag"
 & "$bin\vdtool.exe" mag-stride "$run\examples\repairMag.vdr" "$run\repair"
 & "$bin\VDCalibrationQt.exe"
 ~~~
 
 在界面打开 mag.vdr 或 repairMag.vdr，点击曲线右上角的“校准界面”看末尾对照。命令行 mag-stride 也可读取相应模式的 view 记录，目录必须尚不存在。masks.csv 的批号、行号从 1 开始，节点文件在两份掩码并集上列出模长残差及三轴校正值之差。求解失败会注明原因。命令行非零退出时应查阅诊断信息，即使留下了部分报告。回放成功只表明复算完成，不能据此判定参数可写。
+
+`combine` 读取一个到四个不重复的 GYR 段，按 8000、24000、36000、静止顺序重建联合记录和报告。输出目录须尚不存在。加 `--time` 时每段入选时间先独立归零，再合并拟合。可用 `--motor 文件.mat 电机编号` 读取本地三档参数。缺档、圈数存疑或没有指定时整组使用默认值。混用机型、节点、采样率、不同设备标识、合成和非合成记录都会被拒绝。没有设备标识的旧记录只能在其他元数据上核对一致性。
 
 ## 隔离 MATLAB 对照
 
