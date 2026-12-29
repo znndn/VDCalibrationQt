@@ -1,4 +1,4 @@
-param([string]$Source='D:\WorkSpace\CalibrateFull+mHand20260717',
+param([string]$Source="$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717",
       [string]$InputDir, [string]$Matlab='matlab.exe', [switch]$PrepareOnly,
       [string]$ConfirmedFullPort, [int]$Node=-1, [ValidateSet("probe","acc","static","mag","motor")][string]$Capture="probe",
       [ValidateSet(8000,24000,36000)][int]$Speed=36000,[int]$Circles=10,[int]$MotorId=0)
@@ -9,13 +9,32 @@ $work=Join-Path $root ('build\matlab\' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path "$work\FunctionBase" | Out-Null
 if ($InputDir) { $inputPath=(Resolve-Path -LiteralPath $InputDir).Path }
 # No GUI startup, serial binding, original datasets, passwords or original save paths in these scripts.
-$files=@('startup','VDWAP','Data_Encrypt','Data_Decrypt','DetectorMultFace','getDataIndex',
+$files=@('VDWAP','Data_Encrypt','Data_Decrypt','DetectorMultFace','getDataIndex',
 'GYRCalibrationFunction','GYRCalibrationFunctionWithSpeed','GYRCalibrationError','getMotorSpeed',
 'FindNode','loadSaveAllData','FunctionBase/Orthogonal','FunctionBase/module','FunctionBase/mat_T',
-'FunctionBase/w_matrix','FunctionBase/AttitudeAngle','FunctionBase/AcosAngle')
+'FunctionBase/w_matrix','FunctionBase/AttitudeAngle','FunctionBase/AcosAngle','FunctionBase/GB')
 $utf8=New-Object System.Text.UTF8Encoding($false,$true)
+$package=Join-Path $Source 'VDCalibrationTools.mlappinstall'
+$sourceFiles=@("$Source\VDCalibrationTools.m","$Source\VDCalibrationTools.fig")
+if(Test-Path -LiteralPath $package){
+    $sourceFiles+=$package
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip=[IO.Compression.ZipFile]::OpenRead($package)
+    try{
+        foreach($file in $files){
+            if($file.StartsWith('FunctionBase/')){
+                $entry=$zip.GetEntry("fsroot/$file.m")
+                if(!$entry){throw "Required bundled dependency missing: $file"}
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,"$work\$file.m")
+            }
+        }
+    }finally{$zip.Dispose()}
+}
+[IO.File]::WriteAllText("$work\startup.m","projectRoot=fileparts(mfilename('fullpath'));cd(projectRoot);addpath(fullfile(projectRoot,'FunctionBase'),'-begin');addpath(projectRoot,'-begin');",$utf8)
 foreach ($file in $files) {
     $src=Join-Path $Source "$file.m"
+    if($file.StartsWith("FunctionBase/") -and (Test-Path -LiteralPath $package)){$src="$work\$file.m"}
+    $sourceFiles+=$src
     try { $code=[IO.File]::ReadAllText($src,$utf8) }
     catch { $code=[IO.File]::ReadAllText($src,[Text.Encoding]::GetEncoding(936)) }
     [IO.File]::WriteAllText("$work\$file.m",$code,$utf8)
@@ -46,7 +65,7 @@ $mag=$mag -replace 't=toc;','global vd_time; t=vd_time;' -replace 'VDWap.HubRing
 $mag=$mag -replace 'handles.info_text.String=','vd_hint=' -replace 'set\(h_mag,.*',''
 [IO.File]::WriteAllText("$work\get_mag.m",$mag,$utf8)
 Copy-Item -Path "$PSScriptRoot\matlab\*.m" -Destination $work
-Get-FileHash -LiteralPath (@('VDCalibrationTools')+$files | ForEach-Object { "$Source\$_.m" }) |
+Get-FileHash -LiteralPath $sourceFiles |
     Select-Object @{Name='File';Expression={Split-Path $_.Path -Leaf}},Hash |
     Export-Csv -Path "$work\version.csv" -NoTypeInformation
 Write-Host "Isolated reference: $work"

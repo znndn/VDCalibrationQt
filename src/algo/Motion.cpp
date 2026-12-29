@@ -3,102 +3,160 @@
 #include <QJsonArray>
 #include <numbers>
 
-namespace vd{
-using Quat=Eigen::Quaterniond;
-static Vec angles(const Quat& q){
-    double w=q.w(),x=q.x(),y=q.y(),z=q.z();
-    return Vec(std::atan2(2*(y*z+w*x),1-2*(x*x+y*y)),std::asin(std::clamp(2*(w*y-x*z),-1.,1.)),std::atan2(2*(x*y+w*z),1-2*(y*y+z*z)))*(180/std::numbers::pi);
+namespace vd {
+using Quat = Eigen::Quaterniond;
+static Vec angles(const Quat& q) {
+    double w = q.w(), x = q.x(), y = q.y(), z = q.z();
+    return Vec(std::atan2(2 * (y * z + w * x), 1 - 2 * (x * x + y * y)),
+               std::asin(std::clamp(2 * (w * y - x * z), -1., 1.)),
+               std::atan2(2 * (x * y + w * z), 1 - 2 * (y * y + z * z))) *
+           (180 / std::numbers::pi);
 }
-Vec angleError(const Matrix& q){
-    require(q.cols()==4&&q.rows()>20,"至少需要 21 帧四元数");
-    auto read=[&](Eigen::Index i){
-        Quat v(q(i,0),q(i,1),q(i,2),q(i,3));require(v.norm()>1e-10,"无效四元数");return v.normalized();
+Vec angleError(const Matrix& q) {
+    require(q.cols() == 4 && q.rows() > 20, "至少需要 21 帧四元数");
+    auto read = [&](Eigen::Index i) {
+        Quat v(q(i, 0), q(i, 1), q(i, 2), q(i, 3));
+        require(v.norm() > 1e-10, "无效四元数");
+        return v.normalized();
     };
     // MATLAB 行 10 和 end-10。标量在前，终点左乘起点的逆。
-    return angles((read(q.rows()-11)*read(9).inverse()).normalized());
+    return angles((read(q.rows() - 11) * read(9).inverse()).normalized());
 }
-MotorResult motor(const Matrix& d,int circles){
-    require(circles>0&&d.rows()>=3&&d.cols()==5&&d.allFinite(),"请检查圈数、角速度与时间列");
+MotorResult motor(const Matrix& d, int circles) {
+    require(circles > 0 && d.rows() >= 3 && d.cols() == 5 && d.allFinite(),
+            "请检查圈数、角速度与时间列");
     MotorResult m;
-    m.rate=timeScale(d.rightCols(2));
-    Eigen::VectorXd norms=d.leftCols(3).rowwise().norm();
+    m.rate = timeScale(d.rightCols(2));
+    Eigen::VectorXd norms = d.leftCols(3).rowwise().norm();
     QList<int> moving;
-    for(int i=0;i<d.rows();++i){
-        if(i)require(d(i,4)>=d(i-1,4)&&d(i,3)>=d(i-1,3),"电机记录时间倒退");
-        if(norms[i]>.02)moving<<i;
+    for (int i = 0; i < d.rows(); ++i) {
+        if (i)
+            require(d(i, 4) >= d(i - 1, 4) && d(i, 3) >= d(i - 1, 3), "电机记录时间倒退");
+        if (norms[i] > .02)
+            moving << i;
     }
-    require(moving.size()>=2,"未找到有效转动段，请检查电机是否启动");
-    auto integrate=[&](double factor,bool unwrap){
-        Quat q=Quat::Identity();Vec last=Vec::Zero(),total=Vec::Zero();
-        for(int i=1;i<d.rows();++i){
-            double speed=norms[i]*factor;
-            if(speed<=.02)continue;
-            double dt=(d(i,4)-d(i-1,4))*m.rate;
-            Vec axis=d.row(i).head<3>().transpose()/norms[i];
+    require(moving.size() >= 2, "未找到有效转动段，请检查电机是否启动");
+    auto integrate = [&](double factor, bool unwrap) {
+        Quat q = Quat::Identity();
+        Vec last = Vec::Zero(), total = Vec::Zero();
+        for (int i = 1; i < d.rows(); ++i) {
+            double speed = norms[i] * factor;
+            if (speed <= .02)
+                continue;
+            double dt = (d(i, 4) - d(i - 1, 4)) * m.rate;
+            Vec axis = d.row(i).head<3>().transpose() / norms[i];
             // w_matrix(omega,1) 对应当前姿态右乘本地角增量。
-            q=(q*Quat(Eigen::AngleAxisd(speed*dt,axis))).normalized();
-            Vec a=angles(q),delta=a-last;
-            for(int j=0;j<3;++j)if(std::abs(delta[j])>180)delta[j]-=std::copysign(360.,delta[j]);
-            total+=delta;last=a;
+            q = (q * Quat(Eigen::AngleAxisd(speed * dt, axis))).normalized();
+            Vec a = angles(q), delta = a - last;
+            for (int j = 0; j < 3; ++j)
+                if (std::abs(delta[j]) > 180)
+                    delta[j] -= std::copysign(360., delta[j]);
+            total += delta;
+            last = a;
         }
-        return unwrap?total.norm():angles(q).norm();
+        return unwrap ? total.norm() : angles(q).norm();
     };
-    m.angle=integrate(1,true);
+    m.angle = integrate(1, true);
     // 原版按固定 3600° 算误差，即使圈数不同也不改动；非十圈只允许查看。
-    const double target=360.*circles;
-    m.ratio=target/(target-(3600-m.angle));
-    require(std::isfinite(m.ratio)&&m.ratio>0,"原版固定 3600° 导致比例无效，请校对圈数");
-    int mid=int(moving.size()/2)-1;
-    m.start=moving.front();m.end=moving.back();
-    for(int i=1;i<=mid;++i)if(moving[i]-moving[i-1]>2)m.start=moving[i];
-    for(int i=mid+2;i<moving.size();++i)if(moving[i]-moving[i-1]>2){m.end=moving[i-1];break;}
-    int center=(m.start+m.end)/2,span=(m.end-m.start)/4;
-    m.speed=norms.segment(center-span,2*span+1).mean()*m.ratio;
-    m.error=integrate(m.ratio,false);return m;
+    const double target = 360. * circles;
+    m.ratio = target / (target - (3600 - m.angle));
+    require(std::isfinite(m.ratio) && m.ratio > 0, "原版固定 3600° 导致比例无效，请校对圈数");
+    int mid = int(moving.size() / 2) - 1;
+    m.start = moving.front();
+    m.end = moving.back();
+    for (int i = 1; i <= mid; ++i)
+        if (moving[i] - moving[i - 1] > 2)
+            m.start = moving[i];
+    for (int i = mid + 2; i < moving.size(); ++i)
+        if (moving[i] - moving[i - 1] > 2) {
+            m.end = moving[i - 1];
+            break;
+        }
+    int center = (m.start + m.end) / 2, span = (m.end - m.start) / 4;
+    m.speed = norms.segment(center - span, 2 * span + 1).mean() * m.ratio;
+    m.error = integrate(m.ratio, false);
+    return m;
 }
-Analysis analyzeMotion(const Session& s){
-    Analysis a;a.selection=selectSamples(s);
-    require(s.width==15,"需要 QuaRawTime 记录");
-    for(int id:s.nodes){
-        if(s.task=="angle"){
-            auto v=angleError(samples(s,a.selection,id,11,4));
-            a.warnings<<QString("节点 %1  姿态误差 °   %2   %3   %4").arg(id).arg(v.x()).arg(v.y()).arg(v.z());
-            a.extra[id]=Matrix(v.transpose());
-        }else{
-            Matrix d=samples(s,a.selection,id,3);
-            auto old=s.options["oldG"].toArray();
-            if(old.size()==9){
-                Nine c;for(int j=0;j<9;++j)c[j]=old[j].toDouble();
-                d=(d*symmetric(c)).rowwise()+Vec(c[0],c[1],c[2]).transpose();
-            }else a.warnings<<"无原 GYR 参数，未补偿，仅供诊断";
-            d.conservativeResize(d.rows(),5);d.rightCols(2)=samples(s,a.selection,id,9,2);
-            int circles=s.options["circles"].toInt(10);auto r=motor(d,circles);
-            Matrix v(1,3);v<<r.speed,r.ratio,r.error;a.extra[id]=v;a.motorInput=d;
-            a.warnings<<QString("电机 %1   %2 档   %3 圈    速度 %4 rad/s    比例 %5    误差 %6°    时间比例 %7    积分 %8°").arg(s.options["motorId"].toInt(-1)).arg(s.options["speed"].toInt()).arg(circles).arg(r.speed,0,'g',12).arg(r.ratio).arg(r.error).arg(r.rate).arg(r.angle);
-            if(circles!=10)a.warnings<<"非 10 圈受旧版固定 3600° 影响，禁止用作实测速度";
+Analysis analyzeMotion(const Session& s) {
+    Analysis a;
+    a.selection = selectSamples(s);
+    require(s.width == 15, "需要 QuaRawTime 记录");
+    for (int id : s.nodes) {
+        if (s.task == "angle") {
+            auto v = angleError(samples(s, a.selection, id, 11, 4));
+            a.warnings << QString("节点 %1  姿态误差 °   %2   %3   %4")
+                              .arg(id)
+                              .arg(v.x())
+                              .arg(v.y())
+                              .arg(v.z());
+            a.extra[id] = Matrix(v.transpose());
+        } else {
+            Matrix d = samples(s, a.selection, id, 3);
+            auto old = s.options["oldG"].toArray();
+            if (old.size() == 9) {
+                Nine c;
+                for (int j = 0; j < 9; ++j)
+                    c[j] = old[j].toDouble();
+                d = (d * symmetric(c)).rowwise() + Vec(c[0], c[1], c[2]).transpose();
+            } else
+                a.warnings << "无原 GYR 参数，未补偿，仅供诊断";
+            d.conservativeResize(d.rows(), 5);
+            d.rightCols(2) = samples(s, a.selection, id, 9, 2);
+            int circles = s.options["circles"].toInt(10);
+            auto r = motor(d, circles);
+            Matrix v(1, 3);
+            v << r.speed, r.ratio, r.error;
+            a.extra[id] = v;
+            a.motorInput = d;
+            a.warnings << QString("电机 %1   %2 档   %3 圈    速度 %4 rad/s    比例 %5    误差 %6° "
+                                  "   时间比例 %7    积分 %8°")
+                              .arg(s.options["motorId"].toInt(-1))
+                              .arg(s.options["speed"].toInt())
+                              .arg(circles)
+                              .arg(r.speed, 0, 'g', 12)
+                              .arg(r.ratio)
+                              .arg(r.error)
+                              .arg(r.rate)
+                              .arg(r.angle);
+            if (circles != 10)
+                a.warnings << "非 10 圈受旧版固定 3600° 影响，禁止用作实测速度";
+            if (std::abs(r.angle - 360 * circles) > 180)
+                a.warnings << "积分与设定相差超过半圈，禁止纳入电机参数";
             break;
         }
     }
     return a;
 }
-Analysis combineGyro(const std::array<std::shared_ptr<Session>,4>& sources,bool time,const std::array<double,3>& speed){
-    Analysis a;std::array<Selection,4> selections;
-    const Session* base=nullptr;
-    for(int j=0;j<4;++j)if(auto s=sources[j]){
-        require(!base||(base->nodes==s->nodes&&base->model==s->model),"各档节点和机型必须一致");
-        base=s.get();auto& selected=selections[j];selected=selectSamples(*s);
-        require(selected.done&&!selected.missing,"所选档位未完成或缺帧");
-        a.selection.accepted+=selected.accepted;a.selection.faces+=selected.faces;
-    }
-    require(base,"请选择已收集的速度档或静止段");
-    for(int id:base->nodes){
-        GyroData data;data.time=time;data.measured=speed;
-        for(int j=0;j<4;++j)if(auto s=sources[j]){
-            auto& x=data.segments[j];x=samples(*s,selections[j],id,3);
-            x.conservativeResize(x.rows(),5);x.rightCols(2)=samples(*s,selections[j],id,9,2);
+Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, bool time,
+                     const std::array<double, 3>& speed) {
+    Analysis a;
+    std::array<Selection, 4> selections;
+    const Session* base = nullptr;
+    for (int j = 0; j < 4; ++j)
+        if (auto s = sources[j]) {
+            require(!base || (base->nodes == s->nodes && base->model == s->model),
+                    "各档节点和机型必须一致");
+            base = s.get();
+            auto& selected = selections[j];
+            selected = selectSamples(*s);
+            require(selected.done && !selected.missing, "所选档位未完成或缺帧");
+            a.selection.accepted += selected.accepted;
+            a.selection.faces += selected.faces;
         }
-        a.results.push_back({id,gyro(data)});
+    require(base, "请选择已收集的速度档或静止段");
+    for (int id : base->nodes) {
+        GyroData data;
+        data.time = time;
+        data.measured = speed;
+        for (int j = 0; j < 4; ++j)
+            if (auto s = sources[j]) {
+                auto& x = data.segments[j];
+                x = samples(*s, selections[j], id, 3);
+                x.conservativeResize(x.rows(), 5);
+                x.rightCols(2) = samples(*s, selections[j], id, 9, 2);
+            }
+        a.results.push_back({id, gyro(data)});
     }
     return a;
 }
-}
+} // namespace vd

@@ -36,7 +36,7 @@ struct Analysis {
     Selection selection;
     std::vector<NodeFit> results;
     QStringList warnings;
-    QMap<int,Matrix> extra;
+    QMap<int, Matrix> extra;
     Matrix motorInput;
 };
 Analysis analyze(const Session& s);

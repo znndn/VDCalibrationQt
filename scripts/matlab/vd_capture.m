@@ -10,6 +10,8 @@ v=VDWAP('VDSuitFull');
 v.BindCOMMoudle(port,3000000);
 closePort=onCleanup(@() v.Close());
 assert(v.Connect()==1,'No handshake')
+assert(numel(rawRx)>=42)
+v.DeviceVersion=rawRx(end-3); % explicit identity check; new Connect leaves this field empty
 fprintf('Handshake length %d, cmd %02x, status %d, type %d, %.3f V, %d Hz, codec %d\n',numel(rawRx),rawRx(7),rawRx(10),v.DeviceVersion,v.Voltage,v.frequency,v.DecryptVersion)
 assert(numel(rawRx)>=42 && rawRx(1)==91 && rawRx(end-1)==93 && mod(sum(rawRx(1:end-1)),256)==rawRx(end))
 assert(rawRx(7)==128 && rawRx(10)==1 && v.frequency>0 && v.DeviceVersion==3,'Unexpected device, stopped')

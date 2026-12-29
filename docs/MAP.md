@@ -15,3 +15,5 @@ VDWAP 自己 BindCOMMoudle 使用 serial，独立 VDCOMMoudle 类不是此回调
 |SaveDataButton、loadSaveAllData|原版关闭收集后下一次有数据才补存尾块。|
 
 ACC 阅读路线从 CalibrationPanel::accButton 到 Workbench::action、calculate、analyze，断点设在 Selector::add、still、takeFace，看 history、sigma、out.counts、out.mask，再看 samples、sphere、ellipsoid 的 step、b、f.iterations。Fit::params 按偏置、对角、12/13/23 排列。showResults 显示结果。tests/fit.cpp 验证非零交叉项、批次和独立方向。
+新版只按 CanAll.node 遍历下发，本项目按所选和已备份节点求交，组中其余成员保持原值。X1 身体时钟改用 (2^32−1)/36，手套仍 /100。Full 的 Connect 不再主动设置 DeviceVersion，Qt 仍检查原始握手类型，电压取字节 13、14。类型 0 的单项写改走 X1 掩码，原界面标为不可用，不开放。新包 AcosAngle 对余弦做上下限保护，Orthogonal 的方阵阶数用 size(C,1)。getMotorSpeed 仍固定 3600°。
+Protocol 的 Parser、Decoder、Device 负责分帧、分组、连接和采集。Parameters 的 Group、changes、commitPlan 负责量化、差异和带读回的执行。Motion 的 motor、angleError、combineGyro 对应电机、姿态和多段联合校准。测试见 tests/protocol、parameters、motion.cpp。

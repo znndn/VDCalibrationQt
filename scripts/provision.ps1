@@ -1,4 +1,4 @@
-param([string]$Source='D:\WorkSpace\CalibrateFull+mHand20260717')
+param([string]$Source="$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717")
 # Run locally under the Windows account authorized to use the original tool.
 # The profile is not part of the redistributable package.
 $ErrorActionPreference='Stop'

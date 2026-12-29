@@ -38,38 +38,38 @@ void report(const QString& dir, const Session& s, const Analysis& analysis) {
     require(QDir().mkpath(dir), "无法创建报告目录");
     QString prefix = QDir(dir).filePath(s.task);
     saveFile(prefix + ".txt", summary(s, analysis).toUtf8());
-    for(auto it=analysis.extra.begin();it!=analysis.extra.end();++it)
-        saveFile(prefix+"_"+QString::number(it.key())+".result.csv",csv(it.value()));
-    if(analysis.motorInput.rows()){
-        saveFile(prefix+".input.csv",csv(analysis.motorInput));
-        saveFile(prefix+".turns.csv",QByteArray::number(s.options["circles"].toInt(10)));
+    for (auto it = analysis.extra.begin(); it != analysis.extra.end(); ++it)
+        saveFile(prefix + "_" + QString::number(it.key()) + ".result.csv", csv(it.value()));
+    if (analysis.motorInput.rows()) {
+        saveFile(prefix + ".input.csv", csv(analysis.motorInput));
+        saveFile(prefix + ".turns.csv", QByteArray::number(s.options["circles"].toInt(10)));
     }
-    if(analysis.selection.mask.size()==size_t(s.size())){
-    Matrix trace(s.size(), 3 + s.nodes.size() * s.width);
-    Matrix mask(s.size(), 1);
-    int r = 0, batch = 0;
-    for (auto& b : s.batches) {
-        ++batch;
-        for (auto& row : b.rows) {
-            trace(r, 0) = batch;
-            trace(r, 1) = b.t;
-            trace(r, 2) = row.present;
-            int c = 3;
-            for (auto& m : row.samples)
-                for (int j = 0; j < s.width; ++j)
-                    trace(r, c++) = m[j];
-            mask(r, 0) = analysis.selection.mask.at(r);
-            ++r;
+    if (analysis.selection.mask.size() == size_t(s.size())) {
+        Matrix trace(s.size(), 3 + s.nodes.size() * s.width);
+        Matrix mask(s.size(), 1);
+        int r = 0, batch = 0;
+        for (auto& b : s.batches) {
+            ++batch;
+            for (auto& row : b.rows) {
+                trace(r, 0) = batch;
+                trace(r, 1) = b.t;
+                trace(r, 2) = row.present;
+                int c = 3;
+                for (auto& m : row.samples)
+                    for (int j = 0; j < s.width; ++j)
+                        trace(r, c++) = m[j];
+                mask(r, 0) = analysis.selection.mask.at(r);
+                ++r;
+            }
         }
-    }
-    saveFile(prefix + ".trace.csv", csv(trace));
-    saveFile(prefix + ".mask.csv", csv(mask));
-    Matrix info(1, 2 + s.nodes.size());
-    info(0, 0) = s.hz;
-    info(0, 1) = s.width;
-    for (int j = 0; j < s.nodes.size(); ++j)
-        info(0, j + 2) = s.nodes[j];
-    saveFile(prefix + ".meta.csv", csv(info));
+        saveFile(prefix + ".trace.csv", csv(trace));
+        saveFile(prefix + ".mask.csv", csv(mask));
+        Matrix info(1, 2 + s.nodes.size());
+        info(0, 0) = s.hz;
+        info(0, 1) = s.width;
+        for (int j = 0; j < s.nodes.size(); ++j)
+            info(0, j + 2) = s.nodes[j];
+        saveFile(prefix + ".meta.csv", csv(info));
     }
     for (auto& n : analysis.results) {
         auto& f = n.fit;

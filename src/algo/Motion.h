@@ -1,12 +1,13 @@
 #pragma once
 #include "algo/Calibration.h"
-namespace vd{
-struct MotorResult{
-    double speed=0,ratio=0,error=0,rate=0,angle=0;
-    int start=0,end=0;
+namespace vd {
+struct MotorResult {
+    double speed = 0, ratio = 0, error = 0, rate = 0, angle = 0;
+    int start = 0, end = 0;
 };
-MotorResult motor(const Matrix& data,int circles);
+MotorResult motor(const Matrix& data, int circles);
 Vec angleError(const Matrix& quaternions);
 Analysis analyzeMotion(const Session& s);
-Analysis combineGyro(const std::array<std::shared_ptr<Session>,4>& sources,bool time,const std::array<double,3>& speed);
-}
+Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, bool time,
+                     const std::array<double, 3>& speed);
+} // namespace vd
