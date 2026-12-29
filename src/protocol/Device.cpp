@@ -203,15 +203,8 @@ QList<int> Device::streams(const QList<int>& nodes) const {
     return list;
 }
 void Device::stopStreaming(QList<int> addresses) {
-    for (int addr : addresses) {
-        bool glove = addr != 255;
-        bool full = info.model == SuitType::VDSuitFull;
-        send(command(glove, full ? 1 : addr,
-                     glove  ? 0x7e
-                     : full ? 0xd1
-                            : 0x81,
-                     {}, codec(addr), info.model));
-    }
+    for (int addr : addresses)
+        send(streamCommand(info.model, addr, "stop", {}, codec(addr)));
     QElapsedTimer t;
     t.start();
     while (port->bytesAvailable() || port->waitForReadyRead(150)) {
@@ -269,20 +262,9 @@ Session Device::collect(Session s, QString path, std::atomic_int& stop,
         log("rx", bytes);
         record({t.nsecsElapsed() / 1e9, bytes, {}, {}});
     }
-    quint32 bits = 0;
-    for (int id : s.nodes)
-        bits |= 1u << id;
     for (int addr : addresses) {
-        bool glove = addr != 255, full = s.model == SuitType::VDSuitFull;
-        int op = s.width == 15        ? (glove ? 0x8a : 0xcb)
-                 : s.mode == "before" ? (glove  ? 0x85
-                                         : full ? 0xc6
-                                                : 0x86)
-                                      : (glove  ? 0x86
-                                         : full ? 0xc7
-                                                : 0x87);
         started = true;
-        transmit(command(glove, addr, op, full ? be(bits, 4) : Bytes{}, codec(addr), info.model));
+        transmit(streamCommand(info.model, addr, s.mode, s.nodes, codec(addr)));
     }
     Progress p;
     qint64 last = t.elapsed(), lastUi = 0;
@@ -351,13 +333,10 @@ Session Device::collect(Session s, QString path, std::atomic_int& stop,
 }
 bool Device::retest(const Group& group) {
     int addr = group.glove ? group.address() : 255;
-    bool full = info.model == SuitType::VDSuitFull;
+    auto packet = streamCommand(info.model, addr, "after", group.ids, codec(addr));
     quint32 mask = 0;
     for (int id : group.ids)
         mask |= 1u << id;
-    int op = group.glove ? 0x86 : full ? 0xc7 : 0x87;
-    auto packet =
-        command(group.glove, addr, op, full ? be(mask, 4) : Bytes{}, codec(addr), info.model);
     auto guard = qScopeGuard([&] {
         try {
             stopStreaming({addr});

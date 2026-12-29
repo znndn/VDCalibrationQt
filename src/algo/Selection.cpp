@@ -4,10 +4,16 @@
 namespace vd {
 Selector::Selector(const Session& s) {
     s.check();
+    meta.model = s.model;
     meta.nodes = s.nodes;
     meta.task = s.task;
     meta.options = s.options;
     meta.width = s.width;
+    if (s.model == SuitType::mHandPro) {
+        auto left = hand(s.model, true);
+        for (int id : s.nodes)
+            (left.contains(id) ? leftMask : rightMask) |= 1u << id;
+    }
     repair = s.task.startsWith("repair");
     dynamic = s.task.startsWith("gyr");
     stationary = s.task == "static" || s.task == "repairGyr";
@@ -112,13 +118,75 @@ void Selector::add(const Batch& b) {
                                 [](double x) { return std::isfinite(x); }),
                     "解码样本含非有限值");
     }
+    if (leftMask && rightMask && meta.task != "view" && meta.task != "basic" && !out.done)
+        addHands(b);
+    else
+        consume(b);
+}
+// mHandPro sends one hand per frame. Use the second row of each complete pair
+// once, keeping the mask indexed by the original raw rows. This also works
+// when the two hands arrive in different reads.
+void Selector::addHands(const Batch& b) {
+    Batch paired;
+    paired.t = b.t;
+    std::vector<size_t> positions;
+    quint32 both = leftMask | rightMask;
+    for (size_t k = 0; k < b.rows.size(); ++k) {
+        const auto& r = b.rows[k];
+        auto seen = r.present & both;
+        if (seen != both) {
+            if (seen != leftMask && seen != rightMask) {
+                ++out.missing;
+                pendingHand = {};
+                out.message = "手套节点缺帧，请检查在线节点";
+                continue;
+            }
+            if (!pendingHand.present || (pendingHand.present & seen)) {
+                if (pendingHand.present) {
+                    ++out.missing;
+                    out.message = "手套连续同侧上送，另一侧缺帧";
+                }
+                pendingHand = r;
+                continue;
+            }
+            // The stored second row must actually contain the held first hand,
+            // not zeros or arbitrary older measurements from an edited file.
+            bool matches = true;
+            for (int j = 0; j < meta.nodes.size(); ++j)
+                if ((pendingHand.present & (1u << meta.nodes[j])) &&
+                    !std::equal(r.samples[j].begin(), r.samples[j].begin() + meta.width,
+                                pendingHand.samples[j].begin())) {
+                    matches = false;
+                    break;
+                }
+            if (!matches) {
+                ++out.missing;
+                pendingHand = {};
+                out.message = "手套帧配对数据不一致";
+                continue;
+            }
+        }
+        pendingHand = {};
+        paired.rows.push_back(r);
+        paired.rows.back().present = both;
+        positions.push_back(k);
+    }
+    auto offset = out.mask.size();
+    consume(paired);
+    out.mask.resize(offset + b.rows.size());
+    // Walk backwards so that source and destination may overlap.
+    for (auto j = positions.size(); j > 0; --j) {
+        auto accepted = out.mask[offset + j - 1];
+        out.mask[offset + j - 1] = 0;
+        out.mask[offset + positions[j - 1]] = accepted;
+    }
+}
+void Selector::consume(const Batch& b) {
     size_t offset = out.mask.size();
     out.mask.resize(offset + b.rows.size());
     if (out.done || b.rows.empty())
         return;
     auto begin = b.rows.begin(), end = b.rows.end();
-    if (dynamic && end - begin > window)
-        begin = end - window;
     int n = int(end - begin);
     if (meta.task == "basic" || meta.task == "view") {
         std::fill(out.mask.end() - n, out.mask.end(), 1);
@@ -134,6 +202,10 @@ void Selector::add(const Batch& b) {
                 out.message = "所选节点缺帧，请检查在线节点";
                 return;
             }
+    if (dynamic && n > window) {
+        begin = end - window;
+        n = window;
+    }
     bool accept = false;
     if (meta.task == "detectStatic") {
         if (++elapsed > window && std::all_of(begin, end, [this](auto& r) { return still(r); }))

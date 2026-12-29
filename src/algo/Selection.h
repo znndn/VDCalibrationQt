@@ -16,6 +16,10 @@ class Selector {
     const Selection& result() const { return out; }
 
   private:
+    void consume(const Batch& batch);
+    void addHands(const Batch& batch);
+    quint32 leftMask = 0, rightMask = 0;
+    Row pendingHand;
     bool still(const Row& r) const;
     bool magnetMoving() const;
     bool takeFace(const Row& r);

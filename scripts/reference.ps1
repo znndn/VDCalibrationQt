@@ -219,6 +219,28 @@ $mag=Get-OriginalBlock 'function get_mag(' 'function FirstCalibration_Callback('
 $mag=$mag -replace 't=toc;','global vd_time; t=vd_time;' -replace 'VDWap.HubRing\(\d\);','' -replace 'stop_data_button_Callback\(.*?\);',''
 $mag=$mag -replace 'handles.info_text.String=','vd_hint=' -replace 'set\(h_mag,.*',''
 [IO.File]::WriteAllText("$work\get_mag.m",$mag,$utf8)
+if(!$ConfirmedFullPort){
+    # Exercise the six original numeric readers in isolation. Their only inputs
+    # are synthetic byte vectors and a deterministic host time, never a port.
+    $wireText=[IO.File]::ReadAllText("$work\VDWAP.m",$utf8)
+    foreach($device in 'VDSuitFull','mHandPro','X1'){
+        foreach($format in 'BeforeAndAfter','QuatRawTims'){
+            $fn="ReadData$format$device"
+            $pattern='(?ms)^        function \[data_init,Node,DataStatus\]='+$fn+'\(\w+\).*?^        end\b'
+            $original=[regex]::Match($wireText,$pattern).Value
+            if(!$original){throw "Original stream reader missing: $fn"}
+            $isolated=$original.Replace("$fn(self)","original_$fn(self,rawBlock,host)")
+            $isolated=$isolated.Replace('self.getBytesAvailable()','numel(rawBlock)').Replace('self.getInputBufferSize()','Inf')
+            $isolated=$isolated.Replace('self.Read(s_num)','rawBlock')
+            $isolated=$isolated -replace 'java\.lang\.System\.nanoTime\(\)\s*/\s*1e9\s*-\s*self\.ComputerTimeStart','host'
+            if($isolated -match 'self\.(Read|Write|Open|Close|getBytesAvailable|getInputBufferSize)|nanoTime|serialport|fopen' -or
+               !$isolated.Contains('self.Temp_b;rawBlock') -or !$isolated.Contains("original_$fn(")){
+                throw "Reader still depends on external I/O: $fn"
+            }
+            [IO.File]::WriteAllText("$work\original_$fn.m",$isolated,$utf8)
+        }
+    }
+}
 Copy-Item -Path "$PSScriptRoot\matlab\*.m" -Destination $work
 Get-FileHash -LiteralPath $sourceFiles |
     Select-Object @{Name='File';Expression={Split-Path $_.Path -Leaf}},Hash |

@@ -106,6 +106,7 @@ void interoperabilityExamples(const QString& path) {
     parameterGrid(directory);
     for (auto model :
          {SuitType::VDSuit, SuitType::VDSuitFull, SuitType::mHandPro, SuitType::DreamsCapX1}) {
+        streamExamples(directory, model);
         auto ids = model == SuitType::mHandPro ? QList<int>{0, 1} : QList<int>{1, 5, 8};
         for (auto g : groups(model, ids)) {
             QString key = directory.filePath(QString("model%1_id%2").arg(int(model)).arg(g.root));

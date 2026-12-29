@@ -2,8 +2,52 @@
 #include "protocol/Parameters.h"
 #include <iostream>
 using namespace vd;
+static Session alternating(Session s) {
+    s.model = SuitType::mHandPro;
+    s.nodes = {0, 1};
+    Values left{};
+    for (auto& b : s.batches) {
+        std::vector<Row> pairs;
+        for (auto& r : b.rows) {
+            pairs.push_back({1, 0, {r.samples[0], left}});
+            left = r.samples[1];
+            pairs.push_back({2, 0, r.samples});
+        }
+        b.rows.swap(pairs);
+    }
+    return s;
+}
+static void handChecks() {
+    auto basic = example("basic");
+    auto expected = diagnose(basic);
+    auto fresh = alternating(basic);
+    auto a = diagnose(fresh);
+    require(a.complete(fresh) && a.metrics[0] == expected.metrics[1] &&
+                a.metrics[1] == expected.metrics[4],
+            "fresh rows for basic hand detection");
+    for (auto task : {"repairGyr", "detectStatic", "detectDynamic", "acc"}) {
+        auto source = example(task);
+        auto hands = alternating(source);
+        auto left = hands.batches[0].rows.back();
+        hands.batches[0].rows.pop_back();
+        hands.batches.insert(hands.batches.begin() + 1, {hands.batches[0].t, {}, {}, {left}});
+        // The first split is entirely within the initialization period.
+        auto selected = selectSamples(hands);
+        require(replayComplete(hands, selected) && selected.mask.size() == size_t(hands.size()),
+                "two hands across batches");
+        for (size_t row = 0; row < selected.mask.size(); row += 2)
+            require(!selected.mask[row], "each hand must contribute at most once");
+        if (hands.task.startsWith("detect"))
+            require(diagnose(hands).complete(hands), "two-hand detection");
+        hands.batches[0].rows[1].samples[0][0] += 1;
+        require(selectSamples(hands).missing, "mismatched held hand");
+        hands.batches[0].rows.erase(hands.batches[0].rows.begin() + 1);
+        require(selectSamples(hands).missing, "lost opposite hand");
+    }
+}
 int main() {
     try {
+        handChecks();
         auto s = example("basic");
         auto normal = diagnose(s);
         require(normal.extra[1](0) == 0 && normal.extra[4](2) == 2, "normal / stuck MAG");

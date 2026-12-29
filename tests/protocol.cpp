@@ -2,8 +2,80 @@
 #include <QJsonArray>
 #include <iostream>
 using namespace vd;
+static void checkFullPairs() {
+    Session s;
+    s.width = 10;
+    s.mode = "after";
+    s.nodes = {0, 1, 4};
+    auto frame = [](quint32 mask, int sensors, int tail) {
+        return command(false, 255, 0xc7,
+                       be(1, 1) + be(mask, 4) + be(4096, 2) + Bytes(sensors * 20 - 2, 0) +
+                           char(tail));
+    };
+    auto a = frame(1, 1, 42), b = frame(18, 2, 43);
+    Decoder d(s);
+    auto r = d.decode(b + a, 1, nullptr);
+    require(r.size() == 1 && r.front().present == 19 && r.front().tail == 42,
+            "tie uses small packet");
+    r = d.decode(a + b + a, 2, nullptr);
+    require(r.size() == 2 && r.back().present == 1 && r.back().tail == 42 &&
+                r.back().samples[1][0] == 9.8,
+            "Full values can be held but not marked present");
+    r = d.decode(a + b + b, 3, nullptr);
+    require(r.size() == 2 && r.back().present == 18 && r.back().tail == 43 &&
+                r.back().samples[0][0] == 9.8,
+            "unequal packet counts");
+    r = d.decode(a + frame(3, 2, 44), 4, nullptr);
+    require(r.size() == 2 && r[0].present == 1 && r[1].present == 3, "overlap is not a pair");
+    r = d.decode(a + frame(2, 1, 45), 5, nullptr);
+    require(r.size() == 2 && r[1].present == 2, "equal lengths are independent");
+    require(d.decode(frame(1u << 27, 1, 0) + frame(3, 1, 0) + frame(0, 1, 0), 6, nullptr).empty() &&
+                d.bad == 3,
+            "invalid node masks");
+    for (int i = 1; i < b.size(); ++i) {
+        Decoder split(s);
+        auto first = split.decode(b.first(i), 1, nullptr);
+        auto last = split.decode(b.sliced(i), 2, nullptr);
+        require(first.empty() && last.size() == 1 && last[0].present == 18 && !split.bad &&
+                    !split.parser.errors && split.parser.pending.isEmpty(),
+                "all byte boundaries");
+    }
+}
+static void checkReplay() {
+    Session s;
+    s.nodes = {1, 4};
+    auto packet =
+        command(false, 255, 0xcb, be(1, 1) + be(16, 4) + Bytes(28, 0) + be(7000, 4) + char(0));
+    auto frame = [&](int seq) {
+        auto b = packet;
+        b[1] = char(seq);
+        b.back() = char(quint8(b.back()) + seq);
+        return b;
+    };
+    Decoder d(s);
+    for (int seq : {254, 255, 0, 3}) {
+        auto b = frame(seq);
+        double t = 1. + s.batches.size() * .01;
+        s.batches.push_back({t, b, {}, d.decode(b, t, nullptr)});
+    }
+    require(d.missing == 2 && verifyDecode(s, nullptr).contains("missing=2"), "sequence rollover");
+    auto mustReject = [&] {
+        try {
+            verifyDecode(s, nullptr);
+        } catch (const std::exception&) {
+            return;
+        }
+        require(false, "incomplete replay accepted");
+    };
+    s.batches[0].rows[0].samples[1][9] += 1;
+    mustReject();
+    s.batches[0].rx.clear();
+    mustReject();
+}
 int main() {
     try {
+        checkFullPairs();
+        checkReplay();
         auto f = command(false, 1, 0xd1);
         require(f.toHex() == "5b000005ff01d100005d8e", "raw");
         Parser p;
@@ -59,16 +131,32 @@ int main() {
             command(true, 5, 0x85, Bytes::fromHex("0103") + be(4096, 2) + Bytes(158, 0));
         auto rows = handDecoder.decode(handFrame, 0, nullptr);
         require(rows.size() == 1 && rows[0].present == 5 && rows[0].samples[0][0] == 9.8, "mHand");
+        auto leftFrame =
+            command(true, 8, 0x85, Bytes::fromHex("0103") + be(2048, 2) + Bytes(158, 0));
+        auto shortRight = command(true, 5, 0x85, Bytes::fromHex("0102") + Bytes(160, 0));
+        rows = handDecoder.decode(leftFrame + shortRight, 1, nullptr);
+        require(rows.size() == 2 && rows[0].present == 514 && rows[0].samples[0][0] == 9.8 &&
+                    rows[1].present == 4 && rows[1].samples[0][0] == 0 &&
+                    rows[1].samples[1][0] == 4.9,
+                "fresh masks, offline slot clearing and opposite hand hold");
         s.model = SuitType::DreamsCapX1;
         s.nodes = {0, 5, 17};
         Decoder x1(s);
         auto body = command(false, 255, 0x86, Bytes::fromHex("01000001") + Bytes(340, 0));
         auto merged = x1.decode(body + handFrame + body, 0, nullptr);
         require(merged.size() == 1 && merged[0].present == ((1 << 17) + 33), "X1");
+        require(handDecoder.decode(body, 1, nullptr).empty() && handDecoder.bad == 1, "wrong body");
+        s.nodes = {17};
+        Decoder oneFinger(s);
+        require(oneFinger.decode(body + handFrame, 1, nullptr).empty(), "wait for repeated ID");
+        auto finger = oneFinger.decode(body, 2, nullptr);
+        require(finger.size() == 1 && finger.front().present == (1u << 17),
+                "unselected body delimiter");
         s.model = SuitType::VDSuit;
         s.nodes = expand(s.model, {0, 5, 8});
         Decoder link(s);
         auto linkRows = link.decode(body + body, 0, nullptr);
+        require(link.decode(handFrame, 1, nullptr).empty() && link.bad == 1, "wrong glove");
         require(s.nodes.size() == 3 && nodeCount(s.model) == 17 && linkRows.size() == 1 &&
                     linkRows[0].present == 1,
                 "X1 Link");

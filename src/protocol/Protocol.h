@@ -22,6 +22,8 @@ Bytes be(quint32 value, int count);
 quint32 number(const Bytes& bytes, qsizetype i, int count = 1);
 Bytes command(bool glove, int address, int opcode, const Bytes& payload = {},
               const Profile* profile = nullptr, SuitType model = SuitType::VDSuitFull);
+Bytes streamCommand(SuitType model, int address, const QString& mode, const QList<int>& nodes,
+                    const Profile* profile = nullptr);
 struct Decoder {
     explicit Decoder(const Session& meta);
     Parser parser;
@@ -36,6 +38,9 @@ struct Decoder {
     Row last;
     std::array<double, 31> time{}, offset{};
     Row read(const Bytes& frame, double host);
+    void unwrap(std::vector<Row>& frames, quint32 gloves);
+    void pairFull(std::vector<Row>& frames);
+    Row project(const Row& r) const;
 };
 QString verifyDecode(const Session& session, const Profile* profile);
 } // namespace vd

@@ -81,26 +81,52 @@ Analysis diagnose(const Session& s) {
     auto& sel = a.selection;
     require(sel.accepted >= 4, "数据不足，检查静置、磁场变化和节点");
     require(replayComplete(s, sel), "检测未完成、采集中断或缺帧，无法给出等级");
+    // In basic detection, measure differences on fresh rows of each hand.
+    // Static and dynamic selectors already require complete (possibly paired)
+    // rows and replayComplete rejects any missing sample.
     quint32 online = 0, continuous = ~quint32{};
-    size_t row = 0;
-    for (auto& b : s.batches)
-        for (auto& r : b.rows)
-            if (sel.mask[row++]) {
-                online |= r.present;
-                continuous &= r.present;
+    std::array<Selection, 2> fresh;
+    const bool hands = s.model == SuitType::mHandPro && s.task == "basic";
+    if (s.task == "basic") {
+        quint32 masks[2] = {};
+        if (hands)
+            for (int side : {0, 1}) {
+                for (int id : hand(s.model, side == 1))
+                    masks[side] |= 1u << id;
+                fresh[side].mask.resize(sel.mask.size());
             }
+        size_t row = 0;
+        for (auto& b : s.batches)
+            for (auto& r : b.rows) {
+                if (sel.mask[row]) {
+                    online |= r.present;
+                    if (!hands || !r.present)
+                        continuous &= r.present;
+                    else
+                        for (int side : {0, 1})
+                            if (r.present & masks[side]) {
+                                continuous &= r.present | ~masks[side];
+                                fresh[side].mask[row] = 1;
+                                ++fresh[side].accepted;
+                            }
+                }
+                ++row;
+            }
+        continuous &= online;
+    }
     QStringList grades{"正常", "性能下降", "异常", "缺失", "无法评级"};
     for (int id : s.nodes) {
         Matrix level = Matrix::Constant(1, 3, -1);
-        if (!(continuous & (1u << id))) {
+        const auto& nodeSel = hands ? fresh[hand(s.model, true).contains(id) ? 1 : 0] : sel;
+        if (!(continuous & (1u << id)) || nodeSel.accepted < 4) {
             bool partial = online & (1u << id);
             level.setConstant(partial ? 4 : 3);
-            a.rejected[id] =
-                partial ? "检测窗口内仅部分行在线，不能使用补帧数据" : "检测窗口内无数据";
+            a.rejected[id] = partial ? "检测窗口内有效样本不足或部分行缺失，不能使用补帧数据"
+                                     : "检测窗口内无数据";
         } else if (s.task == "basic") {
             Matrix counts(2, 9);
             for (int j = 0; j < 3; ++j)
-                level(j) = hardware(samples(s, sel, id, j * 3), j, counts) ? 2 : 0;
+                level(j) = hardware(samples(s, nodeSel, id, j * 3), j, counts) ? 2 : 0;
             a.metrics[id] = std::move(counts);
         } else if (s.task == "detectStatic") {
             Eigen::ArrayXd delta = (samples(s, sel, id, 0).rowwise().norm().array() - 9.8).abs();

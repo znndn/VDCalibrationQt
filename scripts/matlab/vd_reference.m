@@ -103,6 +103,17 @@ for file=dir(fullfile(p,'*.pack.csv'))'
     stream=[stream;v.CalibrationTimeOrder(id,raw(:,29))];
     export_matrix(name,'wire',stream)
 end
+for file=dir(fullfile(p,'stream*.packets.csv'))'
+    name=erase(file.name,'.packets.csv');
+    args=sscanf(name,'stream%d_%d_%d');
+    models={'VDSuit','','VDSuitFull','mHandPro','DreamsCapX1'};
+    v=VDWAP(models{args(1)+1});v.isEncrypt=0;
+    data=readmatrix(fullfile(p,file.name));
+    export_matrix(name,'rows',read_stream(v,args(2),data))
+    if args(2)==0 && args(3)==0
+        export_matrix(sprintf('stream%d',args(1)),'wire',stream_orders(v,args(1)))
+    end
+end
 if isfile(fullfile(p,'gyro-grid.source.csv'))
     grid=readmatrix(fullfile(p,'gyro-grid.source.csv'));
     export_matrix('gyro-grid','result',gyro_grid(grid))
@@ -286,6 +297,51 @@ end
 function export_matrix(name,kind,M)
 assert(all(isfinite(M(:))) && isreal(M))
 dlmwrite(fullfile('results',[name '.' kind '.csv']),M,'precision','%.17g');
+end
+
+function rows=read_stream(v,layout,data)
+clear global Node_get
+width=10+5*(layout==2);
+formats={'BeforeAndAfter','BeforeAndAfter','QuatRawTims'};
+devices={'X1','','VDSuitFull','mHandPro','X1'};
+fn=['original_ReadData' formats{layout+1} devices{v.SuitType+1}];
+assert(strcmp(which(fn),fullfile(pwd,[fn '.m'])))
+v.Temp_b=[];v.Node=[];
+v.Node_IdxLast=zeros(1,v.NodesNum);
+v.base_dataLast=zeros(1,v.NodesNum*width);
+v.sensorTime_t0_df=zeros(1,v.NodesNum);
+v.sensorTime_t0_last=zeros(1,v.NodesNum);
+rows=[];
+for host=unique(data(:,1),'stable')'
+    [block,~,status]=feval(fn,v,data(data(:,1)==host,2),host);
+    if isempty(block)
+        assert(status==3 && (v.SuitType==0 || v.SuitType==4) && host==1)
+        continue
+    end
+    assert(status==1)
+    if size(block,2)==v.NodesNum*width
+        block(:,end+1)=0;
+    end
+    rows=[rows;block];
+end
+assert(~isempty(rows))
+end
+
+function wire=stream_orders(v,model)
+if model==2
+    ids={[0 4 5 8 16 17 22 26]};qids=ids;stop={0};
+elseif model==3
+    ids={0 1};qids=ids;stop=ids;
+elseif model==4
+    ids={0 1 2};qids={0 5 8};stop=ids;
+else
+    ids={0};qids=ids;stop=ids;
+end
+wire=[];
+for k=ids, wire=[wire;v.DataBeforeOrder(k{1})]; end
+for k=ids, wire=[wire;v.DataAfterOrder(k{1})]; end
+for k=qids, wire=[wire;v.QuaRawTimeOrder(k{1})]; end
+for k=stop, wire=[wire;v.StopDataOrder(k{1})]; end
 end
 
 function results=gyro_grid(raw)
