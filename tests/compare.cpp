@@ -23,6 +23,17 @@ int main() {
         saveFile(reference.filePath("mag.mask.csv"), "0\n1\n");
         report = compare(data.path(), reference.path(), ok);
         require(ok && report.count(" PASS") == 2, "complete reference");
+        saveFile(data.filePath("basic_4.grade.csv"), "0,0,2\n");
+        saveFile(reference.filePath("basic_4.grade.csv"), "0,0,2.00000000001\n");
+        report = compare(data.path(), reference.path(), ok);
+        require(!ok && report.contains("FAIL first=(1,3)"), "grades must match exactly");
+        saveFile(data.filePath("basic_4.metrics.csv"), "0,1,2\n");
+        try {
+            compare(data.path(), reference.path(), ok);
+            return 3;
+        } catch (const std::runtime_error&) {
+            require(!ok, "missing diagnostic metrics");
+        }
     } catch (const std::exception& e) {
         std::cerr << e.what();
         return 1;

@@ -25,6 +25,18 @@ if isempty(p)
 end
 for file=dir(fullfile(p,'*.trace.csv'))'
     name=erase(file.name,'.trace.csv');
+    if ismember(name,{'basic','detectStatic','detectDynamic'})
+        meta=readmatrix(fullfile(p,[name '.meta.csv']));
+        trace=readmatrix(fullfile(p,file.name));
+        assert(meta(2)==10)
+        [mask,grades,metrics]=original_diagnose(name,trace,meta(3:end));
+        export_matrix(name,'mask',mask)
+        for k=3:numel(meta)
+            node=sprintf('%s_%d',name,meta(k));
+            export_matrix(node,'grade',grades(k-2,:))
+            export_matrix(node,'metrics',metrics{k-2})
+        end
+    end
     if strcmp(name,'angle')
         meta=readmatrix(fullfile(p,'angle.meta.csv'));
         data=readmatrix(fullfile(p,'angle.trace.csv'));
@@ -96,7 +108,8 @@ if isfile(fullfile(p,'chunks.mat'))
     export_matrix('chunks','rows',data)
 end
 cases=dir(fullfile(p,'*.input.csv'));
-assert(~isempty(cases)||~isempty(dir(fullfile('results','*.result.csv'))),'No input matrices')
+assert(~isempty(cases)||~isempty(dir(fullfile('results','*.result.csv')))||...
+    ~isempty(dir(fullfile('results','*.grade.csv'))),'No input matrices')
 for i=1:numel(cases)
     name=erase(cases(i).name,'.input.csv');
     if strcmp(name,'motor')
@@ -125,6 +138,7 @@ for i=1:numel(cases)
     if startsWith(name,'repairMag') || startsWith(name,'repairAcc')
         [b,Y,sd]=original_repair(D,startsWith(name,'repairMag'));
         assert(sd<=.2)
+        export_matrix(name,'metrics',sd)
         export_matrix(name,'params',[b' 1 1 1 0 0 0 1]);
         export_matrix(name,'corrected',Y)
     elseif startsWith(name,'repairGyr')
@@ -169,7 +183,10 @@ for i=1:numel(cases)
         c=3+(find(meta(3:end)==str2double(speed{2}))-1)*meta(2);
         time=trace(mask,c+(10:11));time=time-time(1,:);
         args=cell(1,4);args{seg}=D;
-        [rate,W,b]=GYRCalibrationFunction(args{:},time,[1:4==seg,seg==4]);
+        options=jsondecode(fileread(fullfile(p,[speed{1} '.options.json'])));
+        useTime=seg==4;
+        if isfield(options,'time'),useTime=options.time;end
+        [rate,W,b]=GYRCalibrationFunction(args{:},time,[1:4==seg,useTime]);
         export_matrix(name,'params',[b diag(W)' W(1,2:3) W(2,3) rate]);
         export_matrix(name,'corrected',D*W+b)
     end
@@ -187,6 +204,10 @@ ui.motorSpeed_popupmenu.Value=find(strcmp(name,{'gyr8000','gyr24000','gyr36000'}
 ids=meta(3:end);width=meta(2);
 VDWap=struct('frequency',meta(1));count_num0=0;acc_data=[];acc_num=[];
 mag_data=[];GetDataInit=[];mag_sign=0;endtime=35;choose_mode=3;
+if strcmp(name,'repairMag')
+    options=jsondecode(fileread(fullfile(p,'repairMag.options.json')));
+    if isfield(options,'gym') && options.gym,endtime=85;end
+end
 if width==10,choose_mode=5;end
 if strcmp(name,'magLayout')
     % Diagnostic control only. Repack each 15-column node into 10 columns

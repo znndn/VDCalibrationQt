@@ -98,6 +98,72 @@ end
 end
 "@
 [IO.File]::WriteAllText("$work\original_repair_select.m",$selector,$utf8)
+# Extract only numeric branches from the three GUIDE diagnostics. DataStatus==1
+# is represented by a nonempty trace batch. No instrument, timer or figure is used.
+$basic=Get-OriginalBlock 'odata_acc_bad=[];' 'bad_senor=union('
+$static=Get-OriginalBlock 'function StatusPropertyButton_Callback(' 'function DynamicPropertyButton_Callback('
+$dynamic=Get-OriginalBlock 'function DynamicPropertyButton_Callback(' 'function radiobutton2_Callback('
+$statInit=Get-OriginalBlock 'GetDataInit=[];' 'f1=figure;' $static
+$statStep=Get-OriginalBlock 'NodeNum_get=length(Node);' 'GetDataInit(1:end-len,:)=[];' $static
+$statStep=$statStep -replace '(?m)^[ \t]*(title\(|handles\.info_text\.String=|VDWap\.HubRing\(|drawnow;).*$', ''
+$dynStep=Get-OriginalBlock 'nd=size(data,1);' 'if ~isempty(data_init)' $dynamic
+$statGrade=Get-OriginalBlock 'jdata_acc_bad=[];' 'for ii=VDWap.NodesAll' $static
+$dynGrade=Get-OriginalBlock 'jdata_mag_bad=[];' 'if isempty(jdata_mag_bad)' $dynamic
+foreach ($part in @($basic,$statInit,$statStep,$dynStep,$statGrade,$dynGrade)) {
+    if ($part -match 'VDWap\.(?!w_s\b)|\b(figure|fopen|save|plot|drawnow|handles|system|serialport)\b'){
+        throw 'Unexpected I/O in diagnostic callback'
+    }
+}
+$detect=@"
+function [mask,grades,indicators]=original_diagnose(name,trace,ids)
+idx=[find([true;diff(trace(:,1))~=0]);size(trace,1)+1];
+mask=zeros(size(trace,1),1);
+raw=zeros(size(trace,1),(max(ids)+1)*10+1);
+raw(:,getDataIndex(ids,10,1:10))=trace(:,4:end);
+Node=ids; Node_get=[]; data_init=[]; stop_sign=0; h_acc=[];
+$statInit
+if strcmp(name,'detectDynamic'),len=10;end
+for batch=1:numel(idx)-1
+    rows=idx(batch):idx(batch+1)-1;
+    data=raw(rows,:); before=size(data_init,1);
+    if strcmp(name,'basic')
+        data_init=[data_init;data]; stop_sign=batch==120;
+    elseif strcmp(name,'detectStatic')
+        $statStep
+        GetDataInit(1:end-len,:)=[];
+    else
+        if trace(rows(1),2)<=5,continue,end
+        $dynStep
+        stop_sign=trace(rows(1),2)>=15;
+    end
+    mask(rows)=size(data_init,1)>before;
+    if stop_sign,break,end
+end
+assert(isequal(raw(logical(mask),:),data_init))
+grades=-ones(numel(ids),3); indicators=cell(numel(ids),1);
+VDWap=struct('w_s',.07*pi/180);
+rng(0,'twister')
+for index=1:numel(ids)
+    id=ids(index); Node=id; Node_get=id;
+    if strcmp(name,'basic')
+        $basic
+        grades(index,:)=2*[~isempty(odata_acc_bad) ~isempty(odata_gyr_bad) ~isempty(odata_mag_bad)];
+        d=[df_acc df_gyr df_mag];
+        indicators{index}=[sum(d==0);sum(abs(d)>20000)];
+    elseif strcmp(name,'detectStatic')
+        $statGrade
+        grades(index,1)=~isempty(jdata_acc_bad)+2*~isempty(jdata_acc_awful);
+        grades(index,2)=~isempty(jdata_gyr_bad)+2*~isempty(jdata_gyr_awful);
+        indicators{index}=[sum(mo_acc>.2) sum(mo_acc>.4) gb_gyr];
+    else
+        $dynGrade
+        grades(index,3)=~isempty(jdata_mag_bad)+2*~isempty(jdata_mag_awful);
+        indicators{index}=[MO{id+1}' std_mag std(d2)];
+    end
+end
+end
+"@
+[IO.File]::WriteAllText("$work\original_diagnose.m",$detect,$utf8)
 $mag=Get-OriginalBlock 'function get_mag(' 'function FirstCalibration_Callback('
 $mag=$mag -replace 't=toc;','global vd_time; t=vd_time;' -replace 'VDWap.HubRing\(\d\);','' -replace 'stop_data_button_Callback\(.*?\);',''
 $mag=$mag -replace 'handles.info_text.String=','vd_hint=' -replace 'set\(h_mag,.*',''

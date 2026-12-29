@@ -261,9 +261,32 @@ Session example(QString task, int batchSize) {
                     m[4] += speed * (.009 * x + .98 * y + .013 * z);
                     m[5] += speed * (.013 * y + 1.015 * z);
                 }
-                if (task.startsWith("repair")) {
+                if (task == "basic") {
+                    // One healthy sensor. The other stops changing on one MAG axis.
+                    for (int j = 0; j < 9; ++j)
+                        m[j] = std::round(500 * std::sin(row * (.32 + .2 * j) + id) + j * 50);
+                    if (id == 4 && row > 20)
+                        m[8] = -50;
+                } else if (task == "detectStatic") {
+                    // Both 0.2 / 0.4 m/s² and 10 / 30 AD thresholds have a positive case.
+                    const double g = id == 1 ? 10.05 : 10.26;
+                    m[0] = g * x;
+                    m[1] = g * y;
+                    m[2] = g * z;
+                    m[3] = (id == 1 ? 12 : 31) * .07 * std::numbers::pi / 180;
+                } else if (task == "detectDynamic") {
+                    // Antipodal samples on two concentric shells deliberately fail the
+                    // 0.2 repair gate while the first sensor's offset remains zero.
+                    const int axis = ((row - 1) / 2) % 3;
+                    const double radius = id == 1 ? (((row - 1) / 6) % 2 ? .92 : .22) : .42;
+                    std::fill(m.begin() + 6, m.begin() + 9, 0.);
+                    m[6 + axis] = row % 2 ? radius : -radius;
+                    if (id == 4)
+                        m[6] += .025;
+                }
+                if (task.startsWith("repair") || task.startsWith("detect") || task == "basic") {
                     s.width = 10;
-                    s.mode = "after";
+                    s.mode = task == "basic" ? "before" : "after";
                     std::fill(m.begin() + 10, m.end(), 0);
                 }
                 r.samples.push_back(m);

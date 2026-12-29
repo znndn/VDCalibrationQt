@@ -429,7 +429,7 @@ bool Workbench::replayTest(const QString& path, const QString& dir) {
         analysis = std::make_shared<Analysis>(analyzeRecording(*session));
         showSession();
         QApplication::processEvents();
-        require(replayComplete(*session, analysis->selection) && !analysis->results.empty() &&
+        require(analysis->complete(*session) && !analysis->results.empty() &&
                     ui.axes2Placeholder->hasData() &&
                     ui.showEdit->toPlainText().contains(
                         QString::number(analysis->results.front().fit.bias.x(), 'g', 10)),
@@ -720,7 +720,7 @@ void Workbench::start(QString task) {
             session = full;
             analysis = result;
             canApply = stop != 2 && result->warnings.isEmpty() && !result->results.empty() &&
-                       result->selection.done;
+                       result->complete(*full);
             if (stop != 2)
                 remember();
             showResults();

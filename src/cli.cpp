@@ -44,8 +44,9 @@ int main(int argc, char** argv) {
                     example(task).save(file);
             }
         } else if (action == "example") {
-            for (QString task : {"acc", "mag", "repairMag", "repairAcc", "repairGyr", "gyr8000",
-                                 "gyr24000", "gyr36000", "static"}) {
+            for (QString task :
+                 {"acc", "mag", "repairMag", "repairAcc", "repairGyr", "gyr8000", "gyr24000",
+                  "gyr36000", "static", "basic", "detectStatic", "detectDynamic"}) {
                 auto s = example(task);
                 auto a = analyze(s);
                 report(path, s, a);
@@ -60,7 +61,7 @@ int main(int argc, char** argv) {
             auto a = analyze(s);
             report(args[3], s, a);
             out << summary(s, a);
-            if (!replayComplete(s, a.selection))
+            if (!a.complete(s))
                 return 2;
         } else if (action == "mag-stride" && args.size() == 4) {
             const auto s = Session::load(path);

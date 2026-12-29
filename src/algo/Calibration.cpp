@@ -13,6 +13,11 @@ double Fit::rmse(bool after) const {
     require(m.rows() > 0 && m.rows() == targets.rows(), "无有效残差样本");
     return std::sqrt((m.rowwise().norm() - targets).squaredNorm() / m.rows());
 }
+double Fit::normStd() const {
+    require(corrected.rows() > 1 && corrected.cols() == 3, "模长标准差样本不足");
+    Eigen::VectorXd m = corrected.rowwise().norm();
+    return std::sqrt((m.array() - m.mean()).square().sum() / (m.rows() - 1));
+}
 Mat symmetric(const Nine& p) {
     Mat m;
     m << p[3], p[6], p[7], p[6], p[4], p[8], p[7], p[8], p[5];
@@ -89,12 +94,12 @@ static void ellipsoid(Fit& f, bool gyr, bool multi) {
     f.corrected = (f.input * apply).rowwise() + f.bias.transpose();
     require(f.corrected.allFinite(), "校准输出非有限");
 }
-Fit sphere(const Matrix& data, bool mag, bool repair) {
+static Fit sphereModel(const Matrix& data, bool mag, bool offset) {
     require(data.cols() == 3 && data.rows() >= 4 && data.allFinite(), "请提供有效的三轴样本");
     Fit f;
     f.input = data;
     f.radius = 9.8;
-    if (mag || repair) {
+    if (mag || offset) {
         Matrix x(data.rows(), 4);
         x.leftCols(3) = (mag ? -2 : 2) * data;
         x.col(3).setOnes();
@@ -105,16 +110,21 @@ Fit sphere(const Matrix& data, bool mag, bool repair) {
         if (mag)
             f.radius = std::sqrt(p[3] + p.head<3>().squaredNorm());
         require(std::isfinite(f.radius) && f.radius > 0, "球心拟合无效");
-        if (repair) {
+        if (offset) {
             f.bias = p.head<3>();
             f.corrected = data.rowwise() + f.bias.transpose();
-            Eigen::VectorXd m = f.corrected.rowwise().norm();
-            require(std::sqrt((m.array() - m.mean()).square().sum() / (m.rows() - 1)) <= .2,
-                    "二次校准模长标准差超过 0.2，禁止合并");
+            require(f.corrected.allFinite(), "偏置修正输出无效");
         }
     }
     f.targets = Eigen::VectorXd::Constant(data.rows(), f.radius);
-    if (!repair)
+    return f;
+}
+Fit fitOffset(const Matrix& data, bool mag) { return sphereModel(data, mag, true); }
+Fit sphere(const Matrix& data, bool mag, bool repair) {
+    Fit f = sphereModel(data, mag, repair);
+    if (repair)
+        require(f.normStd() <= .2, "二次校准模长标准差超过 0.2，禁止合并");
+    else
         ellipsoid(f, false, false);
     return f;
 }
@@ -209,7 +219,19 @@ Analysis analyze(const Session& s) {
         Fit f;
         if (s.task == "acc" || s.task == "mag" || s.task == "repairAcc" || s.task == "repairMag") {
             bool mag = s.task.contains("mag", Qt::CaseInsensitive);
-            f = sphere(samples(s, sel, id, mag ? 6 : 0), mag, repair);
+            auto data = samples(s, sel, id, mag ? 6 : 0);
+            if (repair) {
+                try {
+                    f = fitOffset(data, mag);
+                    const double sd = f.normStd();
+                    a.metrics[id] = Matrix::Constant(1, 1, sd);
+                    require(sd <= .2, "二次校准模长标准差超过 0.2，禁止合并");
+                } catch (const std::runtime_error& e) {
+                    a.rejected[id] = QString::fromUtf8(e.what());
+                    continue;
+                }
+            } else
+                f = sphere(data, mag);
         } else {
             GyroData d;
             d.time = s.options["time"].toBool(s.task == "static");

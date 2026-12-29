@@ -16,9 +16,12 @@ struct Fit {
     Eigen::VectorXd targets;
     Nine params() const;
     double rmse(bool after) const;
+    double normStd() const;
 };
 Mat symmetric(const Nine& p);
 Matrix samples(const Session& s, const Selection& selected, int id, int col, int count = 3);
+// Linear offset fit shared by dynamic detection and repair. Only repair has a quality gate.
+Fit fitOffset(const Matrix& data, bool mag);
 Fit sphere(const Matrix& data, bool mag = false, bool repair = false);
 inline constexpr std::array<double, 3> speeds{.173719050009929, .519224461179166, .764623027171845};
 struct GyroData {
@@ -37,8 +40,13 @@ struct Analysis {
     std::vector<NodeFit> results;
     QStringList warnings;
     QMap<int, Matrix> extra;
+    QMap<int, Matrix> metrics;
+    QMap<int, QString> rejected;
     Matrix motorInput;
     bool motorSpeedEligible = false;
+    bool complete(const Session& s) const {
+        return rejected.isEmpty() && replayComplete(s, selection);
+    }
 };
 Analysis analyze(const Session& s);
 } // namespace vd

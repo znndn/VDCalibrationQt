@@ -50,6 +50,12 @@ QString summary(const Session& s, const Analysis& a) {
             out << v << ((++i % 3) ? "   " : "\n");
         }
     }
+    if (s.task == "repairAcc" || s.task == "repairMag")
+        for (auto it = a.metrics.cbegin(); it != a.metrics.cend(); ++it)
+            out << "\n节点 " << it.key() << "   修正后模长标准差 " << it.value()(0)
+                << "   上限 0.2";
+    for (auto it = a.rejected.cbegin(); it != a.rejected.cend(); ++it)
+        out << "\n节点 " << it.key() << "   未通过   " << it.value();
     for (auto& w : a.warnings)
         out << "\n注意  " << w;
     return text;
@@ -78,6 +84,8 @@ void report(const QString& dir, const Session& s, const Analysis& analysis) {
             prefix + "_" + QString::number(it.key()) +
                 (s.task == "basic" || s.task.startsWith("detect") ? ".grade.csv" : ".result.csv"),
             csv(it.value()));
+    for (auto it = analysis.metrics.cbegin(); it != analysis.metrics.cend(); ++it)
+        saveFile(prefix + "_" + QString::number(it.key()) + ".metrics.csv", csv(it.value()));
     if (analysis.motorInput.rows()) {
         saveFile(prefix + ".input.csv", csv(analysis.motorInput));
         saveFile(prefix + ".turns.csv", QByteArray::number(s.options["circles"].toInt(10)));
@@ -137,11 +145,11 @@ QString compare(const QString& dir, const QString& ref, bool& ok) {
     names.removeAll("version.csv");
     require(!names.empty(), "找不到 MATLAB 参考输出");
     // A partial MATLAB export must not pass by silently shrinking the test set.
-    auto required =
-        QDir(dir).entryList({"*.params.csv", "*.corrected.csv", "*.wire.csv", "*.rows.csv",
-                             "*.result.csv", "*.input.csv", "*.mask.csv", "acc_*.iterations.csv",
-                             "mag_*.iterations.csv", "magLayout_*.iterations.csv"},
-                            QDir::Files);
+    auto required = QDir(dir).entryList({"*.params.csv", "*.corrected.csv", "*.wire.csv",
+                                         "*.rows.csv", "*.result.csv", "*.input.csv", "*.mask.csv",
+                                         "*.grade.csv", "*.metrics.csv", "acc_*.iterations.csv",
+                                         "mag_*.iterations.csv", "magLayout_*.iterations.csv"},
+                                        QDir::Files);
     // Manual motion tasks do not have a MATLAB selector. The pre-compensated
     // motor input is provided to getMotorSpeed, not independently generated.
     for (auto& name : required)

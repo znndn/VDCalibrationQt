@@ -143,6 +143,7 @@ ValuesById Group::decode(const Bytes& raw, const Bytes& time) const {
     return values;
 }
 ValuesById merge(const ValuesById& base, const Analysis& a, const QString& task, bool adjustTime) {
+    require(a.rejected.isEmpty(), "存在无效节点，不允许合并部分结果");
     ValuesById values;
     int index = task.contains("acc", Qt::CaseInsensitive)   ? 0
                 : task.contains("mag", Qt::CaseInsensitive) ? 2
