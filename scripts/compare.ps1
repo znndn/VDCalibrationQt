@@ -19,4 +19,35 @@ if(!$env:VD_LAST_REFERENCE){throw 'No MATLAB result'}
 Copy-Item -LiteralPath $env:VD_LAST_REFERENCE -Destination "$dir\matlab" -Recurse
 & $Tool compare "$dir\cpp" "$dir\matlab" | Tee-Object -FilePath "$dir\comparison.txt"
 if($LASTEXITCODE){throw "Comparison failed. See $dir"}
+if(!$Recording){
+    # MATLAB -> Qt -> MATLAB. Let the original chunk loader and MATLAB's own
+    # type system validate both compressed and uncompressed synthetic files.
+    $round=Join-Path $dir 'roundtrip'
+    New-Item -ItemType Directory -Path $round | Out-Null
+    function Invoke-OfflineTool {
+        & $Tool @args
+        if($LASTEXITCODE){throw "MAT conversion failed: $LASTEXITCODE ($dir)"}
+    }
+    Invoke-OfflineTool params "$dir\matlab\params-v7.mat" "$round\params-qt.mat"
+    Invoke-OfflineTool convert "$dir\matlab\chunks-v7.mat" "$round\v7.vdr"
+    Invoke-OfflineTool convert "$dir\matlab\chunks-v6.mat" 2 100 qua "$round\v6.vdr"
+    foreach ($version in @("v6","v7")){
+        Invoke-OfflineTool export-recording "$round\$version.vdr" "$round\$version-qt.mat"
+    }
+    Invoke-OfflineTool export-recording "$dir\cpp\repairAcc.vdr" "$round\repairAcc.mat"
+    Invoke-OfflineTool convert "$round\repairAcc.mat" "$round\repairAcc.vdr"
+    Invoke-OfflineTool replay "$round\repairAcc.vdr" "$round\repair" | Out-Null
+    foreach($file in Get-ChildItem -LiteralPath "$round\repair" -Filter '*.csv'){
+        if((Get-FileHash -LiteralPath $file.FullName).Hash -ne
+           (Get-FileHash -LiteralPath (Join-Path "$dir\cpp" $file.Name)).Hash){
+            throw "10-column recording changed: $($file.Name)"
+        }
+    }
+    $work=Split-Path -Parent $env:VD_LAST_REFERENCE
+    $env:VD_ROUNDTRIP=$round
+    $process=Start-Process -FilePath $Matlab -WorkingDirectory $work -WindowStyle Hidden -Wait -PassThru -ArgumentList @('-wait','-sd',('"' + $work + '"'),'-logfile','mat-check.log','-batch','vd_verify_mat')
+    Get-Content -LiteralPath "$work\mat-check.log" -Encoding UTF8 -Tail 12
+    if($process.ExitCode -ne 0){throw "MAT round-trip failed ($work\mat-check.log)"}
+    Copy-Item -LiteralPath "$work\mat-check.log" -Destination $round
+}
 Write-Host "Verified in $dir"

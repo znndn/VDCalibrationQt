@@ -3,9 +3,70 @@
 #include <QTemporaryDir>
 #include <iostream>
 using namespace vd;
+template <class F> static void reject(F f, const char* what) {
+    try {
+        f();
+    } catch (const std::runtime_error&) {
+        return;
+    }
+    throw std::runtime_error(what);
+}
+static void verifyRecording(const QTemporaryDir& d) {
+    for (auto model :
+         {SuitType::VDSuit, SuitType::VDSuitFull, SuitType::mHandPro, SuitType::DreamsCapX1})
+        for (auto task : {"basic", "repairAcc", "acc"}) {
+            auto s = example(task);
+            s.model = model;
+            s.nodes = {0, nodeCount(model) - 1};
+            s.batches.resize(12);
+            s.batches[1].rows.clear();
+            s.batches[3].t = s.batches[2].t;
+            s.batches.back().rows.clear();
+            s.options["capture"] = QJsonObject{{"incomplete", true}};
+            s.options["device"] = "合成 设备";
+            for (auto& batch : s.batches)
+                for (auto& row : batch.rows)
+                    row.present = 1u | (1u << s.nodes.last());
+            auto& first = s.batches.front().rows;
+            first[0].present = 1;
+            first[1].samples[0].fill(0);
+            auto file = d.filePath(QString("%1_%2.mat").arg(int(model)).arg(task));
+            writeMat(file, exportRecording(s, 4));
+            auto values = readMat(file);
+            auto restored = importRecording(values);
+            require(restored.nodes == s.nodes && restored.task == task && restored.model == model &&
+                        restored.mode == s.mode && restored.hz == s.hz && !restored.captureOk() &&
+                        restored.options["device"] == s.options["device"] &&
+                        restored.batches.size() == s.batches.size(),
+                    "MAT metadata");
+            for (size_t i = 0; i < s.batches.size(); ++i) {
+                auto& a = s.batches[i];
+                auto& b = restored.batches[i];
+                require(a.t == b.t && a.rows.size() == b.rows.size(), "MAT empty and tied batches");
+                for (size_t k = 0; k < a.rows.size(); ++k)
+                    require(a.rows[k].samples == b.rows[k].samples &&
+                                a.rows[k].present == b.rows[k].present &&
+                                a.rows[k].tail == b.rows[k].tail,
+                            "MAT exact frames");
+            }
+            reject([&] { importRecording(values, model, s.hz + 1, s.mode); },
+                   "conflicting metadata");
+            auto bad = values;
+            bad["Param"].fields["VDQt"].fields["batches"].data.back() = 1;
+            reject([&] { importRecording(bad); }, "unbalanced batch table");
+            values["Param"].fields.remove("VDQt");
+            reject([&] { importRecording(values); }, "silently inferred header");
+            auto legacy = importRecording(values, model, s.hz, s.mode);
+            require(legacy.nodes == s.nodes && legacy.task == "view" && legacy.size() == s.size() &&
+                        legacy.options["presenceEstimated"].toBool() &&
+                        (s.width == 15 || legacy.options["estimated"].toBool()),
+                    "MAT legacy paths");
+        }
+}
 int main() {
     try {
         QTemporaryDir d;
+        verifyRecording(d);
         Session s = example();
         s.batches.resize(12);
         s.batches.back().rows.pop_back();
@@ -16,6 +77,16 @@ int main() {
         require(r.nodes == s.nodes && r.size() == 35 && r.batches.size() == 12 &&
                     r.batches.back().rows.back().samples == s.batches.back().rows.back().samples,
                 "MAT tail");
+        auto old = v;
+        old["Param"].fields.remove("VDQt");
+        auto byHost = importRecording(old, s.model, s.hz, s.mode);
+        require(byHost.batches.size() == s.batches.size() &&
+                    byHost.options["groupedByHostTime"].toBool(),
+                "host timestamp grouping");
+        auto raw = example("repairAcc");
+        auto decoded = importRecording(exportRecording(raw, 127));
+        require(analyze(decoded).selection.mask == analyze(raw).selection.mask,
+                "10-column mask roundtrip");
         auto full = example();
         auto a = analyze(full);
         path = d.filePath("param.mat");

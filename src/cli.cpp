@@ -49,7 +49,8 @@ int main(int argc, char** argv) {
     try {
         require(args.size() >= 3, "vdtool example DIR | replay FILE DIR | mag-stride FILE NEW_DIR "
                                   "| compare DIR MATLAB_RESULTS | combine NEW_DIR [--time] "
-                                  "[--motor MAT ID] SEGMENT.vdr ...");
+                                  "[--motor MAT ID] SEGMENT.vdr ... | export-recording VDR MAT "
+                                  "| convert MAT [MODEL HZ MODE] VDR");
         auto action = args[1];
         QString path = args[2];
         if (action == "combine") {
@@ -66,9 +67,15 @@ int main(int argc, char** argv) {
                             r.nodes == data.nodes && r.need == data.need,
                         "MAT 参数往返失败");
             }
+        } else if (action == "export-recording" && args.size() == 4) {
+            writeMat(args[3], exportRecording(Session::load(path)));
+        } else if (action == "convert" && args.size() == 4) {
+            importRecording(readMat(path)).save(args[3]);
         } else if (action == "convert" && args.size() == 7) {
-            importRecording(readMat(path), SuitType(args[3].toInt()), args[4].toDouble(), args[5])
-                .save(args[6]);
+            bool valid = false;
+            auto model = SuitType(args[3].toInt(&valid));
+            require(valid, "机型编号无效");
+            importRecording(readMat(path), model, args[4].toDouble(), args[5]).save(args[6]);
 #ifndef VD_OFFLINE_ONLY
         } else if (action == "decode") {
             auto p = Profile::local();

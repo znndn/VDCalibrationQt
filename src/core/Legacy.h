@@ -8,11 +8,17 @@ struct MatValue {
     QList<MatValue> cells;
     QMap<QString, MatValue> fields;
     QString text;
+    // Preserve MATLAB array classes (including empty cells and logical arrays)
+    // independently of the compact numeric element type chosen by the writer.
+    int arrayClass = 0;
+    bool logical = false;
     double scalar() const;
 };
 using MatFile = QMap<QString, MatValue>;
 MatFile readMat(const QString& path);
 void writeMat(const QString& path, const MatFile& values);
+// Auto-detection is only possible with the optional Qt metadata inside Param.
+Session importRecording(const MatFile& file);
 Session importRecording(const MatFile& file, SuitType model, double hz, QString mode);
 MatFile exportRecording(const Session& s, int chunkSize = 500);
 struct LegacyParams {

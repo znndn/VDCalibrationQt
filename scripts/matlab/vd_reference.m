@@ -111,6 +111,15 @@ if isfile(fullfile(p,'chunks.mat'))
     [data,meta]=loadSaveAllData(fullfile(p,'chunks.mat'));
     assert(meta.MatNumber>1)
     export_matrix('chunks','rows',data)
+    % Verify the original loader ignores extra Qt metadata. Generate a v7
+    % compressed file plus a traditional header-only v6 control in memory.
+    chunks=load(fullfile(p,'chunks.mat'));
+    assert(isfield(meta,'VDQt') && size(meta.VDQt.frames,1)==size(data,1))
+    assert(sum(meta.VDQt.batches(:,2))==size(data,1))
+    save(fullfile('results','chunks-v7.mat'),'-struct','chunks','-v7')
+    chunks.Param=rmfield(chunks.Param,'VDQt');
+    save(fullfile('results','chunks-v6.mat'),'-struct','chunks','-v6')
+    sample_parameters
 end
 cases=dir(fullfile(p,'*.input.csv'));
 assert(~isempty(cases)||~isempty(dir(fullfile('results','*.result.csv')))||...
@@ -305,4 +314,30 @@ for mask=1:15
         end
     end
 end
+end
+
+function sample_parameters
+% Synthetic non-contiguous node IDs, empty cells, integer data and long fields.
+can=struct('need',logical([1 1 1 1]),'node',uint8([1 5]));
+for key={'a','g','m','t'}
+    can.(key{1})=cell(27,1);
+end
+for id=[1 5 17:21]
+    can.a{id+1}=[id*1e-3 -.002 .003 1.02 .98 1 -.001 .005 .002];
+    can.g{id+1}=single([.002 .004 .003 1.01 1 1 -.007 .004 .01]);
+    can.m{id+1}=[.003 .002 .001 1.04 .99 1 0 0 0];
+    can.t{id+1}=1+id*1e-7;
+end
+CalibrationParam.CanAll=can;
+CalibrationParam.MotorList=int32(7);
+motor=struct('MotorID',int32(7),'description','合成电机');
+for speed=[8000 24000 36000]
+    slot=sprintf('Speed%d',speed);
+    motor.(slot)=struct('CirclesNum',10,'MotorSpeed',speed*.0000217,'MotorErr',.03);
+end
+CalibrationParam.MotorParam={motor};
+CalibrationParam.source_description_for_roundtrip_check='仅用于离线验证';
+CalibrationParam.unusedCell=cell(0,1);
+CalibrationParam.unusedText='';
+save(fullfile('results','params-v7.mat'),'CalibrationParam','-v7')
 end

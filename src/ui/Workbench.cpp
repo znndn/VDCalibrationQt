@@ -25,6 +25,8 @@
 #include <numbers>
 using namespace vd;
 
+static Analysis analyzeRecording(const Session& s);
+
 template <class T> T* Workbench::widget(const char* name) const {
     auto* v = window.findChild<T*>(name);
     Q_ASSERT(v);
@@ -56,10 +58,11 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
             return;
         auto model = ui.deviceConnectionPanel->currentSuitType();
         bool ok = false;
-        auto choice = QInputDialog::getItem(
-            &window, "记录布局", "机型取左侧设备选项。请选择文件内容",
-            {"参数 CalibrationParam", "校准前 10 列", "校准后 10 列", "QuaRawTime 15 列"}, 0, false,
-            &ok);
+        auto choice =
+            QInputDialog::getItem(&window, "记录布局", "机型取左侧设备选项。请选择文件内容",
+                                  {"自动恢复 Qt 导出的记录", "参数 CalibrationParam",
+                                   "校准前 10 列", "校准后 10 列", "QuaRawTime 15 列"},
+                                  0, false, &ok);
         if (!ok)
             return;
         if (choice.startsWith("参数")) {
@@ -95,24 +98,31 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
             }
             return;
         }
-        auto hz =
-            QInputDialog::getDouble(&window, "采样频率", "原始采样率 Hz", 60, 1, 10000, 3, &ok);
+        const bool automatic = choice.startsWith("自动");
+        auto hz = automatic ? 0.
+                            : QInputDialog::getDouble(&window, "采样频率", "原始采样率 Hz", 60, 1,
+                                                      10000, 3, &ok);
         if (!ok)
             return;
         auto s = std::make_shared<Session>();
+        auto a = std::make_shared<Analysis>();
         run(
             [=] {
-                *s = importRecording(readMat(path), model, hz,
-                                     choice.startsWith("Qua") ? "qua"
-                                     : choice.contains("前")  ? "before"
-                                                              : "after");
+                auto data = readMat(path);
+                *s = automatic ? importRecording(data)
+                               : importRecording(data, model, hz,
+                                                 choice.startsWith("Qua") ? "qua"
+                                                 : choice.contains("前")  ? "before"
+                                                                          : "after");
+                *a = analyzeRecording(*s);
             },
-            [this, s] {
+            [this, s, a] {
                 session = s;
-                analysis = std::make_shared<Analysis>();
-                analysis->selection = selectSamples(*s);
+                analysis = a;
                 showSession();
-                log("已导入 MAT，缺少的原始帧与批次不能还原，禁止下发");
+                log(s->options.value("presenceEstimated").toBool()
+                        ? "已导入旧 MAT，在线节点和批次为推断值，禁止下发"
+                        : "已恢复 MAT 的批次、节点掩码和任务，不含串口原始字节，禁止下发");
             });
     });
     for (bool param : {false, true})

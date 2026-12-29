@@ -172,6 +172,7 @@ Analysis analyzeMotion(const Session& s) {
             const int speed = s.options["speed"].toInt();
             a.motorSpeedEligible = replayComplete(s, a.selection) && old.size() == 9 && angleOk &&
                                    metrics.cols() == 6 && !s.options["estimated"].toBool() &&
+                                   !s.options["matDecodedOnly"].toBool() &&
                                    !s.options["synthetic"].toBool() &&
                                    s.options["motorId"].toInt(-1) >= 0 &&
                                    (speed == 8000 || speed == 24000 || speed == 36000) &&

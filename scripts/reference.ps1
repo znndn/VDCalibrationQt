@@ -202,7 +202,7 @@ $mag=$mag -replace 'handles.info_text.String=','vd_hint=' -replace 'set\(h_mag,.
 Copy-Item -Path "$PSScriptRoot\matlab\*.m" -Destination $work
 Get-FileHash -LiteralPath $sourceFiles |
     Select-Object @{Name='File';Expression={Split-Path $_.Path -Leaf}},Hash |
-    Export-Csv -Path "$work\version.csv" -NoTypeInformation
+    Export-Csv -Path "$work\version.csv"
 Write-Host "Isolated reference: $work"
 if($PrepareOnly){return}
 $entry="vd_reference"

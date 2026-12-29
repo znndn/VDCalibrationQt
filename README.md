@@ -48,6 +48,8 @@ $run = Join-Path $PWD ('local\demo-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
 & "$bin\vdtool.exe" combine "$run\two-speeds" --time "$run\examples\gyr8000.vdr" "$run\examples\gyr36000.vdr" "$run\examples\static.vdr"
 & "$bin\vdtool.exe" mag-stride "$run\examples\mag.vdr" "$run\mag"
 & "$bin\vdtool.exe" mag-stride "$run\examples\repairMag.vdr" "$run\repair"
+& "$bin\vdtool.exe" export-recording "$run\examples\repairAcc.vdr" "$run\repairAcc.mat"
+& "$bin\vdtool.exe" convert "$run\repairAcc.mat" "$run\roundtrip.vdr"
 & "$bin\VDCalibrationQt.exe"
 ~~~
 
@@ -55,9 +57,17 @@ $run = Join-Path $PWD ('local\demo-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
 
 `combine` 读取一个到四个不重复的 GYR 段，按 8000、24000、36000、静止顺序重建联合记录和报告。输出目录须尚不存在。加 `--time` 时每段入选时间先独立归零，再合并拟合。可用 `--motor 文件.mat 电机编号` 读取本地三档参数。缺档、圈数存疑或没有指定时整组使用默认值。混用机型、节点、采样率、不同设备标识、合成和非合成记录都会被拒绝。没有设备标识的旧记录只能在其他元数据上核对一致性。
 
+### 与旧版 MAT 交换数据
+
+导出的分块记录保留 `Param.MatNumber` 和 `SaveAllData_1…N`。Qt 的附加字段 `Param.VDQt` 记录节点、行掩码、帧尾、任务选项和每批行数、时刻。可选择“自动恢复 Qt 导出的记录”或使用上面的 `convert` 命令。MAT 保存解码后的矩阵，不保存串口收发字节。需要复查原始协议时保留源 VDR。
+
+原版文件没有附加字段，需手动指定，例如 `vdtool convert old.mat 2 100 qua new.vdr`。机型为 0、2、3、4，布局为 before、after、qua。优先按相同主机时刻分批，时间不可靠或只有 10 列时逐行估算。原版文件缺失的批次、真实在线掩码和停止前尚未写出的尾块无法凭空还原。
+
+当前支持小端 MAT v5、v6 和压缩 v7，限二维实数数组、字符、cell 和标量结构体。参数另存保留数值类别、逻辑类型、空单元格及中文。文件上限 512 MiB，单矩阵上限 6400 万元素。HDF5 v7.3 请在 MATLAB 中另存为 -v7。
+
 ## 隔离 MATLAB 对照
 
-需 MATLAB（本轮 R2025b），姿态用例依赖 quatmultiply、quatinv。把新版原工程解压到仓库外或被忽略的 local 目录，Source 指向含 VDCalibrationTools.m、.fig、.mlappinstall 的工程根目录。不要运行原 GUI 或导入设备配置。
+需 MATLAB（本轮 R2025b），姿态用例依赖 quatmultiply、quatinv，基础检测用 kmeans。把新版原工程解压到仓库外或被忽略的 local 目录，Source 指向含 VDCalibrationTools.m、.fig、.mlappinstall 的工程根目录。不要运行原 GUI 或导入设备配置。
 
 ~~~powershell
 $source = (Resolve-Path '.\local\original\出厂校准Full+mHand20260717').Path
@@ -66,7 +76,7 @@ $source = (Resolve-Path '.\local\original\出厂校准Full+mHand20260717').Path
 .\scripts\compare.ps1 -Source $source -Recording "$run\examples\mag.vdr"
 ~~~
 
-必要时加 -Matlab 指定 matlab.exe。脚本在 build/matlab 下创建独立目录，保留 reference.log，local/compare-* 下有 cpp、matlab、comparison.txt 和版本指纹。合成集检查选样、求解输入、参数、校正矩阵、部分迭代、组帧、分块尾块、10 圈电机及姿态误差。5 圈奇点只记录现象。详情与数值容差见居家交接。
+必要时加 -Matlab 指定 matlab.exe。脚本在 build/matlab 下创建独立目录，保留 reference.log，local/compare-* 下有 cpp、matlab、comparison.txt 和版本指纹。合成集检查选样、输入、参数、校正矩阵、五轮迭代、60 组 GYR 求解、三种检测、组帧、尾块、电机补偿、积分和姿态误差。5 圈奇点只记录现象。合成集还会再次启动隔离 MATLAB 校验 MAT 记录和参数双向往返，结果见 roundtrip/mat-check.log。
 
 ## 生成离线试用包
 

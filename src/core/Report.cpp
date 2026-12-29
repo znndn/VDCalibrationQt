@@ -25,6 +25,14 @@ QString summary(const Session& s, const Analysis& a) {
         << a.selection.accepted << " 行   完成 " << a.selection.faces << " 面\n";
     if (s.options["synthetic"].toBool())
         out << "合成数据，仅供离线验证。\n";
+    if (s.options["matDecodedOnly"].toBool())
+        out << "MAT 解码数据，不包含原始收发字节。\n";
+    if (s.options["presenceEstimated"].toBool())
+        out << "旧 MAT 根据非零数据推测在线节点，无法区分实际采样与沿用前帧。\n";
+    if (s.options["estimated"].toBool())
+        out << "缺少可靠分批时间，按每行一批估算，静止窗口和分面进度可能不同。\n";
+    if (s.options["groupedByHostTime"].toBool())
+        out << "根据相邻行相同的主机时间重建批次。\n";
     if (!s.captureOk())
         out << "采集中断、帧错误或缺帧，记录不完整，仅供排查。\n";
     if (s.options.contains("capture")) {
