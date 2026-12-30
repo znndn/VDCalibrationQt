@@ -38,7 +38,7 @@
 
 - **当前分支与基线**：`calibration_algorithm_verification`（快进同步至 `origin/feature/vd-calibration`）；脱敏公开证据统一归档于 [docs/evidence/](evidence/README.md)，本地原始记录仅留存在忽略目录 `local/`。
 - **本轮代码修改清单**：
-  1. `src/protocol/Device.cpp`（`Device::versions()`）：修复实机 P0 暴露的 `0xf1` 超时问题，对齐原版 `VDWAP::ReadVersionVDSuitFull` 的 `0x25 → 0xf7 → 200 ms → 明文 0xf1 → 恢复 0x80` 流程；复测 17/17 节点通过（身体 FW 4.2，手套根 5/8 FW 3.3）。
+  1. `src/protocol/Device.cpp`（`Device::versions()`）：修复实机 P0 暴露的 `0xf1` 超时问题，对齐原版 `VDWAP::ReadVersionVDSuitFull` 的 `0x25 → 0xf7 → 200 ms → 明文 0xf1` 流程；并实机确认 `0x25` 后 `0x80` 不会恢复扰码模式（导致紧接着的 `static-qt` 收到明文空 `0xc7` 帧且 `0xd1` 无应答），与原版 `"版本读取结束,请重启控制器再进行后面操作"` 完全一致。已移除无效 `0x80` 恢复，保留 `coded[255] = false` 并置 `blocked = true` 提示重启控制器。复测 3 次均 17/17 节点通过（身体 FW 4.2，手套根 5/8 FW 3.3）。
   2. `src/record.cpp`：保持严格**只读**，扩展 `--versions`、`--static`、`--acc`、`--gyr-8000` / `--gyr-24000` / `--gyr-36000`、`--motor SPEED --node N --circles C --motor-id M`、`--detect-dynamic [--nodes ...]`。
   3. `src/writetest.cpp`（新增独立目标 `vdwritetest`，仅非 `VD_OFFLINE_ONLY` 构建）：受控 `±1 LSB` 可逆探针闭环工具（`preview` 零写入并生成独立令牌 → `apply` 校验+写+读回+`retest` → 重启后只读 `verify` → 独立恢复令牌 `restore` → 最终基线校验）。
   4. `scripts/field-guide.ps1`（新增 WinForms 图形界面实机向导）与 `scripts/summarize-evidence.py`（脱敏证据生成脚本）。

@@ -88,7 +88,7 @@ $taskList = @(
     [pscustomobject]@{
         Id='versions'; Priority='P0'; Name='固件/硬件版本读取 (0xf1)'; Est='~10 秒'; Flag='--versions'; Prefix='ver'; Goal=0;
         Instructions="1. 确认原版 MATLAB 工具已关闭并断开串口。`r`n2. 保持 Full 控制器上电、设备静置即可。`r`n3. 点击「开始本项 (只读)」读取 0–16 号节点 FW/HW 版本（自动脱敏序列号）。"
-        DoneHint='完成后核对 0–16 号版本输出无报错。'
+        DoneHint='重要：原版固件在 0x25/0xf7 版本查询后会停留在明文模式，读取结束后必须重启控制器电源约 5 秒再做后续采集！'
     },
     [pscustomobject]@{
         Id='static'; Priority='P1'; Name='静止 GYR + 时间比例 (Qt 原生)'; Est='~25 秒'; Flag='--static'; Prefix='static-qt'; Goal=1000;

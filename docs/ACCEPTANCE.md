@@ -58,11 +58,12 @@ Full 60 Hz、协议 v3、27 节点。两次 Qt 只读采集，校准前 / 校准
 
 - **首次实测结果**：`FAIL` — 握手 `60 Hz / 3.876 V / v3` 成功后，发送明文 `0xf1` 在 ID 0 超时。
 - **根因**：`src/protocol/Device.cpp` 中 `Device::versions()` 未遵循原版 `VDWAP::ReadVersionVDSuitFull` 协议时序——在 `0x80` 加密会话内直接发了明文 `0xf1` 且按加密应答解析，缺少退出扰码（`0x25`）、版本模式连接（`0xf7`）与 `200 ms` 等待。
-- **代码修改说明**：仅修改 `src/protocol/Device.cpp` 的 `Device::versions()`（不硬编码握手密钥，直接复用 `profile.handshake(info.model, 255)` 的载荷构造 `0xf7`）：执行 `0x25 → 清空残留 → 0xf7 → 200 ms → 明文 0xf1（0–16，单节点超时不中断整批）→ 恢复原 0x80 握手`。
-- **复测结果**：`PASS`（`ver-20261230-174554-974`，脱敏结果见 [evidence/versions-full-v3.txt](evidence/versions-full-v3.txt)）：**17/17 节点全部响应**，且结尾 `0x80` 恢复与 `0x7f` 断开均完成。
+- **代码修改说明**：仅修改 `src/protocol/Device.cpp` 的 `Device::versions()`（不硬编码握手密钥，直接复用 `profile.handshake(info.model, 255)` 的载荷构造 `0xf7`）：执行 `0x25 → 清空残留 → 0xf7 → 200 ms → 明文 0xf1（0–16，单节点超时不中断整批）→ 置 blocked=true 并提示重启控制器`。
+- **实机追加发现（`0x25` 模式不可由 `0x80` 恢复）**：连续运行两次版本读取后立即执行 `static-qt`，控制器持续输出明文空节点 `0xc7` 帧（`mask=0x00000000`、`len=17`），忽略扰码 `0xd1` 读取指令，导致 `backup()` 超时。核查原版 `VDCalibrationTools.m` 的 `ReadVersionButton_Callback`，发现原版明确提示 **`"版本读取结束,请重启控制器再进行后面操作"`**。已同步移除 `Device::versions()` 内无效的 `0x80` 恢复调用，保持 `coded[255] = false` 让 `close()` 发纯文本 `0x7f`，并在返回文本及向导脚本中明确要求重启控制器。
+- **复测结果**：`PASS`（`ver-20261230-174554-974`、`ver-20261230-174849-071`、`ver-20261230-174938-725`，脱敏结果见 [evidence/versions-full-v3.txt](evidence/versions-full-v3.txt)）：**17/17 节点全部响应**。
   - 身体节点 `0–4, 6–7, 9–16`（15 个）：`FW 4.2 / HW 3.0 / 2026-8-14`
   - 手套根节点 `5, 8`（2 个）：`FW 3.3 / HW 3.0 / 2025-7-16`（解释了 `5/8` 组 `0xd3` 外层少报 10 字节的固件差异来源）
-- **验证与回归**：CTest **24/24**（含 `protocol` / `parameters` / `smoke`）；本项为只读查询，**0 次参数写入**。
+- **验证与回归**：CTest `smoke` / `protocol` / `parameters` 通过；本项为只读查询，**0 次参数写入**。
 
 ## 复现
 

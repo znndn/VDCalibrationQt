@@ -181,7 +181,6 @@ QString Device::versions(const QList<int>& ids) {
     // Match VDWAP::ReadVersionVDSuitFull: exit scrambled mode (0x25), send the
     // version-query connect frame (0xf7, same handshake payload as 0x80), wait
     // 200 ms, then query each body/root ID (0..16) with plaintext 0xf1.
-    const bool wasCoded = coded.value(255);
     const Bytes hs = profile.handshake(info.model, 255);
     const Bytes payload = hs.mid(9, hs.size() - 11);
     send(command(false, 255, 0x25));
@@ -212,15 +211,11 @@ QString Device::versions(const QList<int>& ids) {
                 result += QString("ID %1   未响应 (%2)\n").arg(id).arg(QString::fromUtf8(e.what()));
             }
         }
-    // Restore the original handshake state so subsequent commands stay valid.
-    if (wasCoded) {
-        try {
-            request(hs, 255, 0x80, false, 1500);
-            coded[255] = true;
-        } catch (...) {
-            coded[255] = false;
-        }
-    }
+    // Match VDWAP::ReadVersionVDSuitFull + ReadVersionButton_Callback:
+    // 0x25 leaves the Full receiver in unscrambled mode and 0x80 does NOT revert it;
+    // keep coded[255] = false so close() sends plaintext 0x7f and warn to reboot.
+    blocked = true;
+    result += "版本读取结束，请重启控制器后再进行后续操作。\n";
     return result;
 }
 QList<int> Device::streams(const QList<int>& nodes) const {
