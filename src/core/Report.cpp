@@ -158,16 +158,18 @@ QString compare(const QString& dir, const QString& ref, bool& ok) {
     names.removeAll("version.csv");
     require(!names.empty(), "找不到 MATLAB 参考输出");
     // A partial MATLAB export must not pass by silently shrinking the test set.
-    auto required = QDir(dir).entryList({"*.params.csv", "*.corrected.csv", "*.wire.csv",
-                                         "*.rows.csv", "*.result.csv", "*.input.csv", "*.mask.csv",
-                                         "*.grade.csv", "*.metrics.csv", "*.iterations.csv"},
-                                        QDir::Files);
+    auto required =
+        QDir(dir).entryList({"*.params.csv", "*.corrected.csv", "*.wire.csv", "*.rows.csv",
+                             "*.result.csv", "*.input.csv", "*.mask.csv", "*.grade.csv",
+                             "*.metrics.csv", "*.iterations.csv", "*.invalidIteration.csv"},
+                            QDir::Files);
     for (auto& name : required)
         require(names.contains(name), "缺少 MATLAB 对照文件 " + name);
     for (auto name : names) {
         QFile a(QDir(dir).filePath(name)), b(QDir(ref).filePath(name));
         require(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly), "缺少比较文件 " + name);
-        bool exact = name.contains(".mask.") || name.contains(".wire.") || name.contains(".grade.");
+        bool exact = name.contains(".mask.") || name.contains(".wire.") ||
+                     name.contains(".grade.") || name.endsWith(".invalidIteration.csv");
         double atol = exact ? 0 : 1e-9, rtol = exact ? 0 : 1e-8;
         double maxerr = 0, sum = 0;
         int count = 0, row = 0, worstRow = 1, worstCol = 1;

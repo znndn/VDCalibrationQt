@@ -228,9 +228,8 @@ void Selector::consume(const Batch& b) {
         int limit = repair && meta.options["gym"].toBool() ? 85 : 35;
         out.done = b.t > limit;
         accept = b.t > 5 && !out.done && magnetMoving();
-        out.message = out.done   ? "磁场采集结束"
-                      : b.t <= 5 ? "倒计时，请准备"
-                                 : "请持续转动，覆盖不同方向";
+        out.message = b.t <= 5 ? QString("开始倒计时: %1 s").arg(qRound(5 - b.t))
+                               : QString("正在采集数据,倒计时: %1 s").arg(qRound(limit - b.t));
     } else if (dynamic || stationary || meta.task == "acc" || meta.task == "repairAcc") {
         if (out.initialized < initial) {
             for (auto it = begin; it != end; ++it) {

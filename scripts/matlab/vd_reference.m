@@ -23,6 +23,35 @@ if isempty(p)
     disp('Isolated callback extraction OK')
     return
 end
+% Keep a rejected field fit reproducible. Original Orthogonal can return a
+% complex matrix. Never feed the real part of that matrix into a calibration.
+if isfile(fullfile(p,'masks.csv')) && isfile(fullfile(p,'mag.trace.csv'))
+    trace=readmatrix(fullfile(p,'mag.trace.csv'));
+    meta=readmatrix(fullfile(p,'mag.meta.csv'));
+    masks=readmatrix(fullfile(p,'masks.csv'),'NumHeaderLines',1);
+    assert(meta(2)==15 && size(masks,1)==size(trace,1))
+    for method=1:2
+        names={'mag','magLayout'}; name=names{method};
+        mask=original_select(p,name,meta,trace);
+        assert(isequal(mask,masks(:,method+3)),'MAG selector mismatch')
+        export_matrix(name,'mask',mask)
+        for k=3:numel(meta)
+            D=trace(logical(mask),3+(k-3)*15+(7:9));
+            [W,b,Y,R,ww,bb]=original_fit(D,3);
+            invalid=find(cellfun(@(m) ~isreal(m)||any(~isfinite(m(:))),ww),1);
+            if isempty(invalid),invalid=0;end
+            fprintf('%s id=%d selected=%d invalidIteration=%d resultReal=%d\n',...
+                name,meta(k),nnz(mask),invalid,isreal(W)&&isreal(b)&&isreal(Y));
+            prefix=sprintf('%s_%d',name,meta(k));
+            export_matrix(prefix,'invalidIteration',invalid)
+            if ~invalid
+                export_matrix(prefix,'params',[b' diag(W)' W(1,2:3) W(2,3) R])
+                export_matrix(prefix,'corrected',Y)
+            end
+        end
+    end
+    return
+end
 for file=dir(fullfile(p,'*.trace.csv'))'
     name=erase(file.name,'.trace.csv');
     if ismember(name,{'basic','detectStatic','detectDynamic'})

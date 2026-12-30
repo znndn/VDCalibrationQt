@@ -16,7 +16,11 @@ static MagEvaluation evaluate(const Session& s, const Selection& selected, int i
         e.residual = e.corrected.rowwise().norm().array() - f.radius;
         e.rmse = std::sqrt(e.residual.squaredNorm() / common.rows());
         require(e.corrected.allFinite() && std::isfinite(e.rmse), "评估残差非有限");
+    } catch (const EllipsoidError& error) {
+        e.invalidIteration = error.iteration;
+        e.failure = QString::fromUtf8(error.what());
     } catch (const std::runtime_error& error) {
+        e.invalidIteration = -1;
         e.failure = QString::fromUtf8(error.what());
     }
     return e;
@@ -91,6 +95,43 @@ QString writeMagComparison(const QString& dir, const Session& s, const MagCompar
         }
     }
     saveFile(out.filePath("masks.csv"), masks);
+    // 即使拟合被拒绝也保留原始输入与批次，供原 get_mag 和 Orthogonal 独立复核。
+    if (s.width == 15) {
+        auto original = s;
+        original.task = "mag";
+        original.options["correctMagStride"] = false;
+        Analysis exportOnly;
+        exportOnly.selection = c.legacy;
+        report(dir, original, exportOnly);
+        QByteArray layoutMask;
+        for (auto picked : c.layout.mask)
+            layoutMask += picked ? "1\n" : "0\n";
+        saveFile(out.filePath("magLayout.mask.csv"), layoutMask);
+        // 原回调仅返回各自入选行的校正值。诊断表另用并集，不能按相同行号直接比较。
+        for (const auto& node : c.nodes) {
+            const auto writePath = [&](QString key, const Selection& sel, const MagEvaluation& e) {
+                const auto prefix = out.filePath(key + "_" + QString::number(node.id));
+                saveFile(prefix + ".invalidIteration.csv",
+                         QByteArray::number(e.invalidIteration) + '\n');
+                if (!e.failure.isEmpty())
+                    return;
+                Matrix params(1, 10);
+                for (int i = 0; i < 9; ++i)
+                    params(0, i) = e.params[i];
+                params(0, 9) = e.radius;
+                Matrix corrected(sel.accepted, 3);
+                int count = 0;
+                for (qsizetype i = 0; i < rows.size(); ++i)
+                    if (sel.mask.at(rows[i] - 1))
+                        corrected.row(count++) = e.corrected.row(i);
+                require(count == sel.accepted, "MAG 掩码与入选行数不一致");
+                saveFile(prefix + ".params.csv", csv(params));
+                saveFile(prefix + ".corrected.csv", csv(corrected));
+            };
+            writePath("mag", c.legacy, node.legacy);
+            writePath("magLayout", c.layout, node.layout);
+        }
+    }
     log << "评估行取并集。残差 = 校正模长 - 各自拟合半径 (G)。差值均为 layout - legacy。\n"
         << "参数顺序 bx by bz w11 w22 w33 w12 w13 w23\n";
     for (const auto& n : c.nodes) {

@@ -1,4 +1,5 @@
 #include "core/MagStride.h"
+#include "core/Report.h"
 #include <QTemporaryDir>
 #include <cmath>
 #include <iostream>
@@ -63,6 +64,30 @@ static void fixture(QString task) {
     std::cout << writeMagComparison(dir.filePath("results"), s, c).toStdString();
 }
 
+static void mixedOutcome() {
+    auto s = example("mag");
+    for (auto& b : s.batches)
+        for (auto& row : b.rows)
+            for (int k = 6; k < 9; ++k)
+                row.samples[0][k] = .1;
+    const auto a = analyze(s);
+    require(!a.complete(s) && a.rejected.contains(1) && a.results.size() == 1 &&
+                a.results.front().id == 4 && summary(s, a).contains("未通过"),
+            "A bad node must not hide a good one or enable a partial calibration");
+    const auto c = compareMagStride(s);
+    QTemporaryDir dir;
+    require(dir.isValid(), "temp");
+    writeMagComparison(dir.filePath("audit"), s, c);
+    QDir audit(dir.filePath("audit"));
+    require(audit.exists("mag.trace.csv") && audit.exists("magLayout.mask.csv") &&
+                !audit.exists("mag_1.params.csv") && audit.exists("mag_1.invalidIteration.csv") &&
+                audit.exists("mag_4.params.csv") && audit.exists("magLayout_4.params.csv"),
+            "diagnosis artifacts");
+    QFile f(audit.filePath("mag_4.corrected.csv"));
+    require(f.open(QIODevice::ReadOnly) && f.readAll().count('\n') == c.legacy.accepted,
+            "comparison must use the corresponding selected rows");
+}
+
 int main() {
     try {
         isolated(15, 1, 6, false, true);
@@ -71,6 +96,7 @@ int main() {
         isolated(10, 0, 1, false, false);
         fixture("mag");
         fixture("repairMag");
+        mixedOutcome();
     } catch (const std::exception& e) {
         std::cerr << e.what();
         return 1;

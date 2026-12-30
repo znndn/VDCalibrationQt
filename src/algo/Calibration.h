@@ -3,7 +3,15 @@
 #include <Eigen/Core>
 #include <QMap>
 #include <memory>
+#include <stdexcept>
 namespace vd {
+struct EllipsoidError : std::runtime_error {
+    explicit EllipsoidError(int round)
+        : std::runtime_error(
+              QString("第 %1 轮椭球非正定，请检查方向覆盖和数据质量").arg(round).toStdString()),
+          iteration(round) {}
+    int iteration;
+};
 using Matrix = Eigen::MatrixXd;
 using Vec = Eigen::Vector3d;
 using Mat = Eigen::Matrix3d;

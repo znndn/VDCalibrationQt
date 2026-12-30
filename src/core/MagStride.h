@@ -9,6 +9,7 @@ struct MagEvaluation {
     Matrix corrected;
     Eigen::VectorXd residual;
     QString failure;
+    int invalidIteration = 0; // 0 有效，1–5 首轮非正定，-1 其他失败
 };
 struct MagNodeComparison {
     int id;

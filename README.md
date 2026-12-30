@@ -3,6 +3,7 @@
 把 VDCalibrationTools 1229.2 的动捕出厂校准流程迁移到 Qt 6 Widgets / C++20。桌面程序默认未连接，从工具栏 **打开记录…** 或 **ACC 示例** 开始。算法用 Eigen 原生执行，日常回放无需 MATLAB。
 
 - 同事试用请看[三分钟演示](docs/DEMO.md)，本地 ZIP 的生成与验包命令见下文。
+- [12 月 30 日实机验收](docs/ACCEPTANCE.md)包含 Full 双路径 MAG、失败轮次、已验证的数值误差及离线复现命令。出厂 MAG 仍禁止下发。
 - 公司现场记录保留在[12 月 29 日交接](docs/HANDOFF.md)。[居家交接](docs/HANDOFF-HOME.md)单独列出离线结果、原版疑点和复测顺序。
 - [迁移索引](docs/MAP.md)对应 GUIDE 回调、协议、算法与测试入口。
 - [从翻面到九参数，读懂原版 MATLAB 算法](docs/MATLAB-ALGORITHMS.md)从实机操作和 Qt/C++ 视角解释 1229.2 的数据、识别与校准流程。
