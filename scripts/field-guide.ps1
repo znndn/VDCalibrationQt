@@ -394,7 +394,7 @@ function Refresh-TaskList {
     $listView.Items.Clear()
     foreach ($t in $taskList) {
         $st = if ($state.tasks.ContainsKey($t.Id)) { $state.tasks[$t.Id].status } else { '待测' }
-        $item = New-Object Windows.Forms.ListViewItem(@($t.Priority, $t.Name, $t.Est, $st))
+        $item = New-Object Windows.Forms.ListViewItem(,[string[]]@($t.Priority, $t.Name, $t.Est, $st))
         $item.Tag = $t
         switch ($st) {
             '已采集' { $item.BackColor = [Drawing.Color]::FromArgb(228, 246, 232) }
