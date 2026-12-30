@@ -65,6 +65,21 @@ Full 60 Hz、协议 v3、27 节点。两次 Qt 只读采集，校准前 / 校准
   - 手套根节点 `5, 8`（2 个）：`FW 3.3 / HW 3.0 / 2025-7-16`（解释了 `5/8` 组 `0xd3` 外层少报 10 字节的固件差异来源）
 - **验证与回归**：CTest `smoke` / `protocol` / `parameters` 通过；本项为只读查询，**0 次参数写入**。
 
+### 3. 实机追加发现：`0x25` 明文模式驻留在接收器侧 + P1 · Qt 原生 `static` 双算与跨日指标
+
+- **`0x25` 恢复条件实证**（`static-qt-20261230-175344-500` / `diag-static-*`）：
+  - 仅断电重启控制器（未拔插 USB 接收器）后，被动监听 `COM3` 仍收到 60 Hz 明文空节点 `0xc7` 帧；发明文 `0xd1/01` 可停流，发明文 `0xd1/00` 返回完整明文 68 字节参数，发明文 `0x7f` 返回 12 字节 ACK，但 `0x80` 仍回报 `'3'` 且后续扰码 `0xd1` 均无应答。
+  - **结论**：必须**同时拔插 USB 接收器/线缆并断电重启控制器 5–10 秒**才能彻底退出 `0x25` 明文模式。已同步更新 [field-guide.ps1](file:///C:/Users/Administrator/.gemini/antigravity/worktrees/VDCalibrationQt/calibration_algorithm_verification/scripts/field-guide.ps1)（将 `versions` 移至 `P5` 并增加重启确认弹窗与 USB 拔插提示）。
+- **`P1 · static`（Qt 原生）实测与修改说明**（`static-qt-20261230-180112-052`，`vdr_sha256_16 = b233b8004da0af99`）：
+  - **采集健康**：`1224` 行 / `2219` 批，`frames=1224`、`errors=0`、`gaps=0`、`backlog=881 B`、`queueBatches=2`、`maxBatchMs=0.4825 ms`，写前备份 SHA-256 仍与历史 6 份完全一致（`46A930E5...6778B9`，**0 次写入**）。
+  - **真实启动边界**：重启后紧接采集的前 **5 帧**（`0.08 s`）手套节点 `[5, 8, 17–26]` 尚未上线（`mask=0x1fedf`）。C++ 门禁按设计跳过残缺帧并标 `存在缺帧批次，禁止写入`（与原版 MATLAB 把零填充帧计入初始 200 帧导致整体偏移 5 帧不同，**保留 C++ 门禁不回退**）。
+  - **同输入 MATLAB R2020a 双算**（剔除前 5 帧残缺启动帧后的完整 `1219` 行，详见 [evidence/comparisons/full-static-qt-180112-complete.txt](evidence/comparisons/full-static-qt-180112-complete.txt)）：**82/82 PASS**，`mask` / `input` 误差全 `0`，最大绝对误差 `2.9976e-15`（`static_15.params.csv` 时间列），**量化后差异 0 LSB**（243 个九参数项 + 27 个时间比例项，时间最小距半 LSB 边界 `0.009884`）。
+  - **跨日独立物理指标对照**（27 节点，Qt `2026-12-30` vs MATLAB `2026-12-29`，间隔约 25 小时）：
+    - `|bias|` 区间：Qt `[0.004366, 0.019571]` vs MATLAB `[0.005026, 0.019519] rad/s`（均值差 `0.001228 rad/s`）
+    - 身体 `time_rate`（15 节点）：Qt `[0.996665, 1.004569]` vs MATLAB `[0.997457, 1.005329]`
+    - 手套 `time_rate`（12 节点）：Qt `[0.999974, 0.999980]` vs MATLAB `[0.999886, 0.999900]`
+  - **代码修改说明**：未改算法/门禁；仅更新 `scripts/field-guide.ps1`（USB+控制器重启提示与防呆顺序）及 `scripts/summarize-evidence.py`（兼容 PowerShell `Tee-Object` 输出的 UTF-16 编码）。
+
 ## 复现
 
 下列命令不接串口。现场数据仅保存在授权的本地目录。完全离线的合成例子见 [README](../README.md)。

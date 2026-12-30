@@ -15,3 +15,4 @@ full-repair-gyr-150848,repairGyr,Qt,0-26,2319,2321,0,300,82,82,4.336810e-18,repa
 full-gyr24000-sel-152121,gyr24000-sel,Qt,0-26,1082,1903,4,386,2,2,0.000000e+00,gyr24000.mask.csv,N/A,1082,0,0,18488,33,1.7680,False,72ea8456e2a82340,partial early stop; selection parity only
 full-gyr24000-152428,gyr24000,Qt,0-26,19579,35948,24,1405,109,109,4.884980e-15,gyr24000_3.params.csv,0 LSB (proven),19579,0,0,881,2,1.8713,False,24b1f8e6801e8580,low-speed guard tripped: 256 rows <= 0.03 rad/s; diagnosis only
 full-gyr24000-sel-152428,gyr24000-sel,Qt,0-26,19579,35948,24,1405,2,2,0.000000e+00,gyr24000.mask.csv,N/A,19579,0,0,881,2,1.8713,False,24b1f8e6801e8580,46 directions counts exact 0
+full-static-qt-180112,static,Qt,0-26,1224,2219,0,1000,82,82,2.997600e-15,static_15.params.csv,0 LSB (proven),1224,0,0,881,2,0.4825,False,b233b8004da0af99,first 5 startup frames missing gloves 0x1fedf caught by guard; complete 1219 rows verified 82/82

@@ -41,10 +41,13 @@
   1. `src/protocol/Device.cpp`（`Device::versions()`）：修复实机 P0 暴露的 `0xf1` 超时问题，对齐原版 `VDWAP::ReadVersionVDSuitFull` 的 `0x25 → 0xf7 → 200 ms → 明文 0xf1` 流程；并实机确认 `0x25` 后 `0x80` 不会恢复扰码模式（导致紧接着的 `static-qt` 收到明文空 `0xc7` 帧且 `0xd1` 无应答），与原版 `"版本读取结束,请重启控制器再进行后面操作"` 完全一致。已移除无效 `0x80` 恢复，保留 `coded[255] = false` 并置 `blocked = true` 提示重启控制器。复测 3 次均 17/17 节点通过（身体 FW 4.2，手套根 5/8 FW 3.3）。
   2. `src/record.cpp`：保持严格**只读**，扩展 `--versions`、`--static`、`--acc`、`--gyr-8000` / `--gyr-24000` / `--gyr-36000`、`--motor SPEED --node N --circles C --motor-id M`、`--detect-dynamic [--nodes ...]`。
   3. `src/writetest.cpp`（新增独立目标 `vdwritetest`，仅非 `VD_OFFLINE_ONLY` 构建）：受控 `±1 LSB` 可逆探针闭环工具（`preview` 零写入并生成独立令牌 → `apply` 校验+写+读回+`retest` → 重启后只读 `verify` → 独立恢复令牌 `restore` → 最终基线校验）。
-  4. `scripts/field-guide.ps1`（新增 WinForms 图形界面实机向导）与 `scripts/summarize-evidence.py`（脱敏证据生成脚本）。
+  4. `scripts/field-guide.ps1`（新增 WinForms 图形界面实机向导；已将 `versions` 移至 `P5` 并增加「拔插 USB + 重启控制器」防呆弹窗）与 `scripts/summarize-evidence.py`（脱敏证据生成脚本，兼容 UTF-16）。
   5. `CMakeLists.txt`：注册 `vdwritetest` 构建目标；未修改 `src/ui/` 或任何校准算法与现有防护门禁。
+- **已完成实机项**：
+  - `P0 · 0xf1` 版本读取：3 次均 17/17 通过（身体 FW 4.2 / 手套根 5、8 FW 3.3）；并实证 `0x25` 明文模式驻留接收器侧，**必须同时拔插 USB 线/接收器并断电重启控制器**才能恢复。
+  - `P1 · static`（Qt 原生，`static-qt-20261230-180112-052`）：完整 1219 帧 **82/82 PASS**（最大 `2.9976e-15`，**0 LSB**），前 5 帧残缺启动帧（`0x1fedf`）被门禁正确拦下禁写；跨日物理指标与 12-29 MATLAB 高度一致。
 - **下一步现场待执行（已具备电机夹具，8000/24000/36000 可跑 10 圈）**：
-  - P1：Qt 原生 `--static`（~25 s）、`--acc` 24 面（~2 min）；
+  - P1：`--acc` 24 面（Qt 原生，~2 min）；
   - P2：干净动态 GYR（24000 / 8000 / 36000，无停机低速行）+ Qt 原生 10 圈电机（24000 / 8000 / 36000）→ 真实 `gyroCombined`；
   - P3：经操作员逐次明确确认后执行 `±1 LSB` 写入→自动读回→断电重启复验→恢复原始备份→最终基线校验（先 ID 1 身体节点，可选再测 ID 5 六节点组）；
   - P4：远离金属独立 `detectDynamic`（15 s）。

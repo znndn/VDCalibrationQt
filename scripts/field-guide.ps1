@@ -133,7 +133,7 @@ $taskList = @(
     },
     [pscustomobject]@{
         Id='versions'; Priority='P5'; Name='固件/硬件版本读取 (0xf1, 完后需重启)'; Est='~10 秒'; Flag='--versions'; Prefix='ver'; Goal=0;
-        Instructions="1. 建议所有采集完成后最后再测，避免反复重启控制器。`r`n2. 保持 Full 控制器上电、设备静置即可。`r`n3. 原版固件执行 0x25/0xf7 后会停留在明文模式，读取结束后必须断电重启控制器约 5 秒。"
+        Instructions="1. 建议所有采集完成后最后再测，避免反复重启控制器。`r`n2. 保持 Full 控制器上电、设备静置即可。`r`n3. 原版固件执行 0x25/0xf7 后会停留在明文模式，读取结束后必须同时拔插 USB 线/接收器并断电重启控制器 5–10 秒（仅重启控制器不能退出接收器 0x25 明文模式）。"
         DoneHint='重要：0xf1 版本读取已通过 17/17（身体 FW 4.2 / 手套根 5、8 FW 3.3），无需重复点击。'
     }
 )
@@ -447,7 +447,7 @@ $btnStart.Add_Click({
     }
     if ($t.Id -ne 'versions' -and $state.needsRebootAfterVersions) {
         $ans = [System.Windows.Forms.MessageBox]::Show(
-            "你刚刚执行过 0xf1 版本读取。原版固件在 0x25/0xf7 后会停留在明文模式，`r`n不重启控制器会导致后续采集超时！`r`n`r`n请问你是否已将控制器断电约 5 秒并重新上电？",
+            "你刚刚执行过 0xf1 版本读取。原版固件在 0x25/0xf7 后会停留在明文模式，`r`n不重启控制器会导致后续采集超时！`r`n`r`n请问你是否已同时【拔插 USB 线/接收器】并【将控制器断电 5–10 秒后重新上电】？",
             '需要重启控制器',
             [System.Windows.Forms.MessageBoxButtons]::YesNo,
             [System.Windows.Forms.MessageBoxIcon]::Warning)
@@ -757,7 +757,7 @@ $timer.Add_Tick({
                 $state.tasks[$tid].status = '通过(需重启)'
                 $banner.BackColor = [Drawing.Color]::FromArgb(255, 228, 175)
                 $banner.ForeColor = [Drawing.Color]::FromArgb(140, 65, 0)
-                $banner.Text = "版本读取完成！请先重启控制器电源 5 秒再测其他项"
+                $banner.Text = "版本读取完成！请拔插 USB 并重启控制器 5–10 秒"
             } else {
                 $state.tasks[$tid].status = '已采集'
                 $banner.BackColor = [Drawing.Color]::FromArgb(204, 240, 212)

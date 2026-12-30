@@ -136,7 +136,12 @@ def main():
 
     vdr = pathlib.Path(args.vdr)
     cmp_path = pathlib.Path(args.comparison)
-    lines = [l.strip() for l in cmp_path.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+    raw = cmp_path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16", errors="replace")
+    else:
+        text = raw.decode("utf-8-sig", errors="replace")
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
     max_param = 0.0
     max_all = 0.0
     worst = ""
