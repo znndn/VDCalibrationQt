@@ -100,6 +100,7 @@ DeviceInfo Device::open(const QString& name, SuitType model, const QString& logP
                 info.right = true;
             else
                 info.left = true;
+            info.voltage[QString::number(address)] = number(reply, glove ? 21 : 12, 2) / 1000.;
             info.description += QString(" %1  %2 Hz  %3 V  v%4")
                                     .arg(address == 255 ? "身体"
                                          : address == 5 ? "右手"
@@ -220,6 +221,8 @@ Session Device::collect(Session s, QString path, std::atomic_int& stop,
     s.hz = info.hz;
     s.options["device"] = info.identity;
     s.options["protocol"] = info.description;
+    s.options["voltage"] = info.voltage;
+    s.options["started"] = QDateTime::currentDateTime().toString("yyyy/MM/dd HH:mm:ss");
     s.options["journal"] = QFileInfo(journal->fileName()).fileName();
     auto addresses = streams(s.nodes);
     require(!addresses.empty(), "未选中可用节点");
@@ -296,6 +299,7 @@ Session Device::collect(Session s, QString path, std::atomic_int& stop,
             auto& state = selector.result();
             p.message = state.message;
             p.faces = state.faces;
+            p.initialized = state.initialized;
             p.selected = state.accepted;
             p.frames = decoder.parser.frames;
             p.errors = decoder.parser.errors + decoder.bad;

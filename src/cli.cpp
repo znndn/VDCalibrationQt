@@ -106,7 +106,8 @@ int main(int argc, char** argv) {
 #endif
         } else if (action == "fixture") {
             require(QDir().mkpath(path), "不能创建测试目录");
-            for (QString task : {"acc", "mag", "repairMag"}) {
+            for (QString task : {"acc", "mag", "repairMag", "basic", "detectStatic",
+                                 "detectDynamic", "repairAcc", "repairGyr", "static", "gyr24000"}) {
                 QString file = QDir(path).filePath(task + ".vdr");
                 if (!QFile::exists(file))
                     example(task).save(file);
@@ -122,6 +123,39 @@ int main(int argc, char** argv) {
                 s.save(QDir(path).filePath(task + ".vdr"));
             }
             interoperabilityExamples(path);
+        } else if (action == "gyr-selection" && (args.size() == 5 || args.size() == 7)) {
+            auto s = Session::load(path);
+            s.task = args[4];
+            require(gyroSlot(s.task) >= 0 && gyroSlot(s.task) < 3 && !QFileInfo::exists(args[3]),
+                    "请指定动态 GYR 档位与新的选样目录");
+            Analysis a;
+            if (args.size() == 7) {
+                bool ok1 = false, ok2 = false;
+                const double first = args[5].toDouble(&ok1), last = args[6].toDouble(&ok2);
+                require(ok1 && ok2 && std::isfinite(first) && std::isfinite(last) && first >= 0 &&
+                            last > first,
+                        "需要有效的起止秒数");
+                // 只做反事实选样实验。保留原批边界和主机时标，不另存为可下发记录。
+                std::erase_if(s.batches,
+                              [=](const Batch& b) { return b.t < first || b.t >= last; });
+                require(s.size() > 200, "时间窗口不足 200 行");
+                a.warnings << QString("仅取原始时标 [%1, %2) 秒的整批数据，收帧统计对应原记录")
+                                  .arg(first)
+                                  .arg(last);
+            }
+            a.selection = selectSamples(s);
+            for (int id : s.nodes)
+                a.checkDynamicSpeed(id, samples(s, a.selection, id, 3));
+            a.warnings << "仅验证动态 GYR 选样，不代表完成校准，禁止下发";
+            report(args[3], s, a);
+            QByteArray counts;
+            for (int count : a.selection.counts)
+                counts += QByteArray::number(count) + '\n';
+            require(!counts.isEmpty(), "没有稳定方向，检查初始静止与旋转段");
+            saveFile(QDir(args[3]).filePath(s.task + ".counts.csv"), counts);
+            out << summary(s, a);
+            if (!a.complete(s))
+                return 2;
         } else if (action == "replay" && (args.size() == 4 || args.size() == 5)) {
             auto s = Session::load(path);
             if (args.size() == 5)

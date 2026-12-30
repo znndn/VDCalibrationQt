@@ -1,4 +1,5 @@
 #include "core/Report.h"
+#include "core/Feedback.h"
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -54,6 +55,9 @@ QString summary(const Session& s, const Analysis& a) {
         if (!s.options.contains("device") && !s.options["synthetic"].toBool())
             out << "联合记录没有设备标识，无法核对各档是否来自同一套设备。\n";
     }
+    for (auto it = a.lowSpeedRows.cbegin(); it != a.lowSpeedRows.cend(); ++it)
+        out << "节点 " << it.key() << " 动态 GYR 入选数据有 " << it.value()
+            << " 行不超过 0.03 rad/s，请检查停机段。仅供诊断，禁止下发。\n";
     for (auto& n : a.results) {
         auto& f = n.fit;
         out << "\n节点 " << n.id << "    模长 RMSE   " << f.rmse(false) << " → " << f.rmse(true)
@@ -79,7 +83,27 @@ void report(const QString& dir, const Session& s, const Analysis& analysis) {
     const bool magLayout = s.task == "mag" && s.options["correctMagStride"].toBool();
     QString prefix = QDir(dir).filePath(magLayout ? QStringLiteral("magLayout") : s.task);
     saveFile(prefix + ".txt", summary(s, analysis).toUtf8());
+    const auto feedback = QStringList{detectionText(s, analysis), calibrationText(s, analysis),
+                                      motorText(s, analysis)}
+                              .join('\n')
+                              .trimmed();
+    if (!feedback.isEmpty())
+        saveFile(prefix + ".feedback.txt", (feedback + "\n").toUtf8());
     saveFile(prefix + ".options.json", QJsonDocument(s.options).toJson());
+    const auto& selected = analysis.selection;
+    if (!selected.directions.empty()) {
+        Matrix speedsByDirection(selected.directions.size(), 11);
+        for (size_t i = 0; i < selected.directions.size(); ++i) {
+            const auto& stats = selected.directions[i];
+            const int count = selected.counts.at(i);
+            speedsByDirection.row(i) << double(i + 1), stats.center[0], stats.center[1],
+                stats.center[2], count, stats.low, stats.minimum, stats.sum / count, stats.maximum,
+                stats.completion,stats.last;
+        }
+        saveFile(prefix + ".directions.csv",
+                 "direction,x,y,z,batches,low_batches,min_rad_s,mean_rad_s,max_rad_s,completion,last_s\n" +
+                     csv(speedsByDirection));
+    }
     if (s.task == "gyroCombined") {
         auto used = s.options["speeds"].toArray(), parts = s.options["parts"].toArray();
         Matrix boundaries(parts.size(), 7);
@@ -158,18 +182,19 @@ QString compare(const QString& dir, const QString& ref, bool& ok) {
     names.removeAll("version.csv");
     require(!names.empty(), "找不到 MATLAB 参考输出");
     // A partial MATLAB export must not pass by silently shrinking the test set.
-    auto required =
-        QDir(dir).entryList({"*.params.csv", "*.corrected.csv", "*.wire.csv", "*.rows.csv",
-                             "*.result.csv", "*.input.csv", "*.mask.csv", "*.grade.csv",
-                             "*.metrics.csv", "*.iterations.csv", "*.invalidIteration.csv"},
-                            QDir::Files);
+    auto required = QDir(dir).entryList({"*.params.csv", "*.corrected.csv", "*.wire.csv",
+                                         "*.rows.csv", "*.result.csv", "*.input.csv", "*.mask.csv",
+                                         "*.grade.csv", "*.metrics.csv", "*.iterations.csv",
+                                         "*.invalidIteration.csv", "*.counts.csv"},
+                                        QDir::Files);
     for (auto& name : required)
         require(names.contains(name), "缺少 MATLAB 对照文件 " + name);
     for (auto name : names) {
         QFile a(QDir(dir).filePath(name)), b(QDir(ref).filePath(name));
         require(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly), "缺少比较文件 " + name);
         bool exact = name.contains(".mask.") || name.contains(".wire.") ||
-                     name.contains(".grade.") || name.endsWith(".invalidIteration.csv");
+                     name.contains(".grade.") || name.endsWith(".invalidIteration.csv") ||
+                     name.endsWith(".counts.csv");
         double atol = exact ? 0 : 1e-9, rtol = exact ? 0 : 1e-8;
         double maxerr = 0, sum = 0;
         int count = 0, row = 0, worstRow = 1, worstCol = 1;

@@ -17,3 +17,16 @@ VDWAP 自己 BindCOMMoudle 使用 serial，独立 VDCOMMoudle 类不是此回调
 ACC 阅读路线从 CalibrationPanel::accButton 到 Workbench::action、calculate、analyze，断点设在 Selector::add、still、takeFace，看 history、sigma、out.counts、out.mask，再看 samples、sphere、ellipsoid 的 step、b、f.iterations。Fit::params 按偏置、对角、12/13/23 排列。showResults 显示结果。tests/fit.cpp 验证非零交叉项、批次和独立方向。
 新版只按 CanAll.node 遍历下发，本项目按所选和已备份节点求交，组中其余成员保持原值。X1 身体时钟改用 (2^32−1)/36，手套仍 /100。Full 的 Connect 不再主动设置 DeviceVersion，Qt 仍检查原始握手类型，电压取字节 13、14。新版 fig 1229.2 开放类型 0 为 X1 Link，VDWAP 仍称 VDSuit，身体 0–16，单项写改走 X1 掩码。Mini Flex 和 Mini Core 仍标不可用。新包 AcosAngle 对余弦做上下限保护，Orthogonal 的方阵阶数用 size(C,1)。getMotorSpeed 仍固定 3600°。
 Protocol 的 Parser、Decoder、Device 负责分帧、分组、连接和采集。Parameters 的 Group、changes、commitPlan 负责量化、差异和带读回的执行。Motion 的 motor、angleError、combineGyro 对应电机、姿态和多段联合校准。测试见 tests/protocol、parameters、motion.cpp。
+
+## 界面与实机断点
+
+|MATLAB 入口|Qt 实现和入口|回归及边界|
+|---|---|---|
+|info_text、tip_edit、show_edit|Selector::consume、takeFace，Workbench::start、showResults，MainWindow::appendTipLog，core/Feedback.cpp|feedback、replay_*。状态文字优先，按需查看曲线，日志最新在前。|
+|startDetectButton、cc_bad_mini|基础检测 → Device::backup、parameterGrades、diagnose、detectionText|diagnostics、feedback。Full 原始数据、静态评级和偏置已做同记录对照。读参失败会保留原始检测并提示。|
+|StatusPropertyButton、DynamicPropertyButton、三项 RepairButton|设备检测 → Workbench::start，Selector、diagnose、fitOffset、gyro|六面实测 299 行。MAG 动态评级借用修复记录。二次校准无自动写入。|
+|get_mag、stop_data_button|磁感应 → analyze、compareMagStride、writeMagComparison|mag_stride、replay_mag。出厂原版和按布局路径分别对照 MATLAB，禁止实写。|
+|get_gyrWithSpeed、DetectorMultFace|角速度 → Selector::takeFace，vdtool gyr-selection，Analysis::checkDynamicSpeed|feedback、motion、legacy。按首节点判面。低速行统计不改变选样，用于拦截可能混入停转数据的下发。|
+|write_CanAll_mini、Reset|Workbench::showPlan → merge → changes → Plan::preview → Device::apply → commitPlan|parameters 模拟分组、应答、失败、读回。真实写入未验。|
+
+跟踪 ACC 时，在 showPlan 观察 selected、targets、fields 和 proposed。到 changes 检查每组双手展开、未选成员的 current 与 next、四舍五入后的字段。Plan::preview 的差异才是设备将接收的量化值。离线基准为单位矩阵，不能代替现场备份。

@@ -18,6 +18,11 @@ option(VD_OFFLINE_ONLY "Build the demo without serial connection or the hardware
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Concurrent SerialPort Network)
 
+if(MSVC AND POLICY CMP0156 AND NOT DEFINED QT_FORCE_CMP0156_TO_VALUE)
+    # Avoid Qt 6.9.x forcing CMP0156 to OLD (deprecated in CMake 4.x) on MSVC.
+    set(QT_FORCE_CMP0156_TO_VALUE "NEW")
+endif()
+
 qt_standard_project_setup()
 
 set(PROJECT_SOURCES
@@ -128,7 +133,7 @@ if(NOT Eigen3_FOUND)
 endif()
 target_link_libraries(vdcore PUBLIC Eigen3::Eigen)
 target_sources(vdcore PRIVATE src/algo/Selection.cpp src/algo/Calibration.cpp)
-target_sources(vdcore PRIVATE src/core/Report.cpp src/core/MagStride.cpp)
+target_sources(vdcore PRIVATE src/core/Report.cpp src/core/MagStride.cpp src/core/Feedback.cpp)
 target_sources(vdcore PRIVATE src/core/Fixtures.cpp src/core/StreamFixtures.cpp)
 add_executable(vdtool src/cli.cpp)
 if(VD_OFFLINE_ONLY)
@@ -154,18 +159,21 @@ if(BUILD_TESTING)
     vd_test(protocol)
     vd_test(parameters)
     vd_test(diagnostics)
+    vd_test(feedback)
     vd_test(legacy)
     add_test(NAME fixture COMMAND vdtool fixture "${CMAKE_CURRENT_BINARY_DIR}/testdata")
     add_test(NAME replay COMMAND VDCalibrationQt --replay-test
         "${CMAKE_CURRENT_BINARY_DIR}/testdata/acc.vdr" "${CMAKE_CURRENT_BINARY_DIR}/ui-report")
-    foreach(task IN ITEMS mag repairMag)
+    set(replay_tests replay)
+    foreach(task IN ITEMS mag repairMag basic detectStatic detectDynamic repairAcc repairGyr static gyr24000)
+        list(APPEND replay_tests replay_${task})
         add_test(NAME replay_${task} COMMAND VDCalibrationQt --replay-test
             "${CMAKE_CURRENT_BINARY_DIR}/testdata/${task}.vdr"
             "${CMAKE_CURRENT_BINARY_DIR}/ui-report-${task}")
     endforeach()
     set_tests_properties(fixture PROPERTIES FIXTURES_SETUP record)
-    set_tests_properties(replay replay_mag replay_repairMag PROPERTIES FIXTURES_REQUIRED record
+    set_tests_properties(${replay_tests} PROPERTIES FIXTURES_REQUIRED record
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-    set_tests_properties(fixture replay replay_mag replay_repairMag PROPERTIES ENVIRONMENT_MODIFICATION
+    set_tests_properties(fixture ${replay_tests} PROPERTIES ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()

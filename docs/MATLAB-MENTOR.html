@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从串口到九参数 · MATLAB 校准源码伴读</title>
+<style>
+:root{--bg:#f5f6f2;--ink:#1c3041;--soft:#506674;--a:#006b61;--line:#d7e0dd;--mint:#e5f4ef;--blue:#284d71;--mono:Consolas,"Cascadia Mono","Microsoft YaHei",monospace}
+*{box-sizing:border-box}html{scroll-padding-top:28px}body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.85 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;overflow-wrap:anywhere}
+a{color:var(--a);text-underline-offset:4px}h1,h2,h3,h4,p{margin:0 0 .8em}h1{font-size:clamp(34px,4.7vw,54px);line-height:1.25;letter-spacing:-.035em}h2{font-size:clamp(26px,3.3vw,33px);line-height:1.36;letter-spacing:-.025em}h3{font-size:21px;margin:1.45em 0 .42em;line-height:1.5}h4{font-size:17px}b,strong{font-weight:700}li{padding-left:.18em;margin-bottom:.65em}ol,ul{padding-left:1.55em}
+.wrap{display:grid;grid-template-columns:244px minmax(0,880px);max-width:1220px;margin:auto;gap:34px;padding:0 26px 64px}aside{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:28px 0}aside h4{margin:0 0 4px;letter-spacing:.04em}aside p{font-size:13px;color:var(--soft)}nav a{display:flex;align-items:baseline;gap:12px;padding:6px 9px;text-decoration:none;font-size:14px;color:#3d5663;line-height:1.5;border-left:3px solid transparent}nav a i{font:13px var(--mono);color:var(--a)}nav a.active,nav a:hover{border-left-color:var(--a);background:#e1eeea;color:#00554e;font-weight:700}main{min-width:0;padding-top:25px}section{background:white;border:1px solid var(--line);padding:clamp(22px,4vw,48px);margin-bottom:22px;border-radius:12px;min-width:0}
+.eyebrow,.sectno{font-size:13px;font-weight:700;letter-spacing:.07em;color:var(--a);margin-bottom:12px}.intro{color:var(--soft);font-size:18px}.foot,small{font-size:14px;color:var(--soft)}.talk,.note,.demo{margin:1.3em 0;padding:18px 22px;background:var(--mint);border-radius:8px}.talk>b:first-child,.note>b:first-child{display:block;color:var(--a);margin-bottom:5px}.note{background:#edf3fa}.note>b:first-child{color:var(--blue)}.warn{background:#fff4df}.warn>b:first-child{color:#8a5103}.talk>:last-child,.demo>:last-child,.note>:last-child,section>:last-child{margin-bottom:0}.tracks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}.tracks>div{border-top:3px solid var(--a);background:#f4f8f7;padding:14px;font-size:14px}.tracks b,.tracks span,.tracks a{display:block}.tracks b{font-size:18px}.tracks span{color:var(--soft);margin:4px 0 10px}.tracks a{padding:4px 0}
+table{width:100%;font-size:15px;line-height:1.65;border-collapse:collapse;margin:1em 0 1.4em}th,td{vertical-align:top;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{font-weight:650;background:#eaf0f0}td:first-child{font-weight:600;color:#22485d}tr:nth-child(even) td{background:#f8faf9}code,pre,.formula{font: .94em/1.65 var(--mono);color:#1c4863}code{padding:1px 4px;border-radius:3px;background:#eef3f6}pre,.formula{white-space:pre-wrap;background:#f0f5f7;padding:14px 18px;border-left:3px solid #467993;border-radius:3px;margin:1em 0}pre{background:#173446;color:#eefaf8;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+button,select,input{font:inherit;color:inherit;max-width:100%;accent-color:var(--a)}button,select{cursor:pointer;background:white;border:1px solid #adbfbd;padding:5px 10px;border-radius:6px;font-size:14px}button:hover,button:focus-visible{border-color:var(--a);color:var(--a)}.loc{background:#eff4f2;color:var(--a);font:13px/1.55 var(--mono);padding:1px 5px;margin:2px;border:1px solid #d1e5df;max-width:100%;overflow-wrap:anywhere}.demo{border:1px solid var(--line);background:#f8fbfa}.demo label{display:inline-flex;align-items:center;gap:9px;flex-wrap:wrap;margin:5px 14px 7px 0;font-size:15px}.cells{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}.cells span{flex:1 0 76px;padding:8px 4px;border-radius:4px;text-align:center;background:#e6eef5;color:#284c72;font:14px/1.5 var(--mono)}.cells span:nth-child(3n+1){background:#d5eee6;color:#06584f}.cells span:nth-child(3n+2){background:#ffefd3;color:#774e12}.cells b{display:block}details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;color:var(--blue);font-weight:600}details[open] summary{margin-bottom:10px}details p:last-child{margin-bottom:3px}.demo output{font-weight:700;color:var(--a)}svg{width:100%;height:auto;display:block}.small{font-size:14px}dialog{max-width:min(92vw,715px);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:24px}dialog::backdrop{background:#14293677}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:15px 0}.search{padding:8px;border:1px solid #aabcb7;border-radius:6px;width:100%;margin-bottom:.65em}.mobile{display:none}.go{font-size:13px;text-decoration:none}
+@media(max-width:1040px){.wrap{grid-template-columns:195px minmax(0,1fr);gap:18px;padding:0 16px}nav a{font-size:13px;gap:6px}section{padding:26px}}
+@media(max-width:820px){.wrap{display:block;padding:0 10px}aside{position:static;height:auto;padding:15px 7px}nav{display:grid;grid-template-columns:1fr 1fr}aside p{margin-bottom:5px}main{padding-top:0}.tracks{grid-template-columns:1fr}.tracks a{display:inline;margin-right:12px}section{padding:22px 16px}body{font-size:16px}th,td{padding:8px 6px;font-size:13px}table{table-layout:fixed}.talk,.demo,.note{padding:14px}.mobile{display:block;position:fixed;right:12px;bottom:12px;background:#173446;color:white;padding:6px 12px;border-radius:8px}pre{padding:12px}.loc{font-size:12px}.idx th:first-child{width:45%}}
+@media print{body{background:white;color:#111;font-size:10.5pt}.wrap{display:block;max-width:none;padding:0}aside,.mobile,.toolbar,dialog,.search,.go{display:none}section{border:0;padding:0;break-before:page}section:first-child{break-before:auto}h2,h3,h4,summary{break-after:avoid}tr,.demo,pre,.talk{break-inside:avoid}td,th{font-size:9pt;padding:5px}pre{background:white;color:#111}details>*{display:block!important}.loc{border:0;background:none;padding:0}a{color:inherit}}
+</style></head><body><div class="wrap"><aside id="top"><h4>MATLAB 校准源码伴读</h4><p>VDSuitFull · 1229.2<br>点行号，复制 MATLAB 定位命令</p><nav><a href="#route"><i>01</i>先讲清整套流程</a><a href="#flow"><i>02</i>按钮、回调与串口</a><a href="#data"><i>03</i>字节、矩阵与节点 ID</a><a href="#basic"><i>04</i>设备检测的三层判断</a><a href="#quality"><i>05</i>六面静态与旋转动态检测</a><a href="#select"><i>06</i>ACC 判稳与 24 面</a><a href="#fit"><i>07</i>九参数与五轮椭球拟合</a><a href="#mag"><i>08</i>MAG 球拟合与列宽疑点</a><a href="#gyr"><i>09</i>GYR 多档与时钟</a><a href="#motor"><i>10</i>电机、四元数与误差</a><a href="#repair"><i>11</i>三种二次修复</a><a href="#write"><i>12</i>MAT、量化、下发与回读</a><a href="#source"><i>13</i>源码定位与复算练习</a><a href="#quiz"><i>14</i>24 道 mentor 口头自测</a></nav><div class="toolbar"><button onclick="window.print()">打印 / 存为 PDF</button><a class="go" href="#source">查函数</a></div></aside><main><section id="route" data-title="先讲清整套流程">
+<p class="eyebrow">VDCalibrationTools　/　1229.2　/　VDSuitFull</p>
+<h1>一颗传感器，<br>从串口到九参数</h1>
+<p class="intro">假设 mentor 指着右前臂问你，设备明明连上了，为什么还要检测？翻完 24 面后，到底改了什么？沿着 <b>硬件 ID 4</b> 追一遍就能把这两个问题串起来。</p>
+<div class="talk"><b>可以这样开场</b><p>连接只说明控制器回应了。检测还要看哪些节点发了数据、原来的参数是否合理、波形有没有卡死或跳变。接着用校准后的数据评估性能。出厂校准则反过来，给传感器创造一个已知条件，比如静止时三轴加速度的合长度应接近 9.8。采很多方向，逐节点估计偏置、比例和轴间耦合，先在电脑上验证效果，再按需要写入、回读和复测。</p></div>
+<div class="tracks">
+<div><b>检测</b><span>这颗 IMU 现在可靠吗？</span><a href="#basic">在线 → 参数 → 原始波形</a><a href="#quality">静态看 ACC / GYR，动态看 MAG</a></div>
+<div><b>出厂校准</b><span>怎样让原始读数接近参考量？</span><a href="#select">选样 → 分方向 → 分节点</a><a href="#fit">拟合 → 校正 → 存盘 → 写入</a></div>
+<div><b>二次修复</b><span>已有参数还剩多少偏差？</span><a href="#repair">读校准后数据 → 求偏置增量</a><a href="#write">叠加旧参数 → 按组写回</a></div>
+</div>
+<p>上面是三条可以独立进入的操作路径。把它们串成“先检查、再校准、最后复测”是便于验收的工作顺序，GUI 没有强制每次走完全部步骤。全文讲上位机实际执行的算法，设备内部怎样融合姿态，需要固件代码才能确认。</p>
+<h3>先理解三个传感器测什么</h3>
+<table><thead><tr><th>传感器</th><th>拿起盒子会看到什么</th><th>用来校准的依据</th></tr></thead><tbody>
+<tr><td>ACC 加速度计</td><td>平放静止时可能接近 [0,0,9.8]。侧立后可能接近 [9.8,0,0]，符号随安装方向变。</td><td>静止时测到支撑产生的比力，方向变、模长约 9.8 m/s²。移动中的额外加速度会污染这个约束。</td></tr>
+<tr><td>GYR 陀螺仪</td><td>静置时三轴都应接近零。绕某轴匀速转，角速度在该轴上有稳定投影。</td><td>静止给零点，转台提供非零速度大小。单位 rad/s。仅静止无法确定各轴增益。</td></tr>
+<tr><td>MAG 磁力计</td><td>在同一磁场里转动盒子，三轴分量在变化，合长度大致不变。</td><td>当地磁场强度未知，先从数据估计半径。靠近铁件、电机或移动磁源时，这个假设可能失效。</td></tr>
+</tbody></table>
+<p><b>模长</b>就是三维向量的长度。例如 [3,4,0] 的模长是 5。固定参考向量的端点随方向画出球面。读数整体偏移、各轴缩放不同或轴间串扰，就会变成偏心椭球。这解释了为什么不必提前告诉软件盒子哪一面朝上。</p>
+<p class="foot">赶时间可以先读 <a href="#basic">设备检测</a>、<a href="#select">ACC 选样</a>、<a href="#fit">九参数</a> 和 <a href="#quiz">口头自测</a>。要在代码里演示，直接开 <a href="#source">双版本定位表</a>。全文行号以 1229.2 散装源码为准，G 代表 VDCalibrationTools.m，W 代表 VDWAP.m。点行号可查看定位命令。</p>
+</section>
+<section id="flow" data-title="按钮、回调与串口"><div class="sectno">02　/　按钮、回调与串口</div>
+<h2>点击按钮，程序怎样跑起来</h2>
+<p>把 GUIDE 的 <code>.fig</code> 想成 Qt Designer 的界面文件，把同名 <code>.m</code> 里的回调想成槽函数。窗口创建时 <code>OpeningFcn</code> 调串口搜索，<code>guidata</code> 存下控件句柄。<code>VDWAP &lt; handle</code> 是共享的通信对象，串口和历史状态都在它里面。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="26">G 26–38</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2">W 2–47</button></p>
+<h3>从搜到 COM 口到看到数据有四道关</h3>
+<ol class="steps">
+<li><b>找端口。</b> <code>instrhwinfo('serial')</code> 取端口列表，首项为 COM1 才跳过。点击连接会再枚举一次，避免选中已经拔掉的端口。用户选择菜单第 3 项 Full，内部转成 <code>SuitType=2</code>。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="58">G 58–140</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="62">W 62–113</button></li>
+<li><b>和 Hub 握手。</b> <code>VDWap.BindCOMMoudle</code> 内部直接创建旧式 <code>serial</code>，波特率 3,000,000，8 数据位、1 停止位、无流控。<code>Connect</code> 开口，发连接命令，<code>WaitCOM</code> 最多检查 30 轮、每轮约 50 ms。Full 从应答第 11 字节取频率，第 13、14 字节按高位在前合并除 1000 得电压，第 42 字节读协议版本字符。随后关口。此处看的是有无应答，未逐颗确认 IMU，也未严格校验完整握手帧。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="167">W 167–190</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="303">W 303</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1980">W 1980–1995</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2062">W 2062–2070</button></li>
+<li><b>选择这次要什么。</b> 例如点击出厂 ACC，<code>FirstCalibration_Callback</code> 设 <code>choose_mode=3</code>，<code>ACC_button_Callback</code> 设 <code>jiaozhun_mode=1</code>、<code>count_num0=0</code>、<code>calibration_need(1)=1</code>，最后直接调 <code>start_button_Callback</code>。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1104">G 1104–1131</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="423">G 423</button></li>
+<li><b>持续接收。</b> 展开手套节点，设置 16 MiB 输入缓冲，开口、<code>FastRecover</code>、启动上送。<code>while</code> 中读一批，成功就更新节点、调用采集函数或画图，<code>drawnow</code> 允许界面处理事件，没数据时短暂停顿。<code>stop_sign</code> 让循环退出，随后停流、关口。这里是单个回调里的轮询，串口缓冲区能后台接收并不代表算法另开了线程。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="498">G 498–625</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="804">G 804–816</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="375">W 375</button></li>
+</ol>
+<h3>三个相似的开关分别管什么</h3>
+<table><thead><tr><th>变量</th><th>含义</th><th>值和调用</th></tr></thead><tbody>
+<tr><td>choose_mode</td><td>主循环取哪种流</td><td>1 校准前 C6，2 校准后 C7，3 出厂 CB，4 观察 QuaRawTime 也是 CB。主循环还留有 6 走 C7 的分支。三个实际修复按钮各有采集循环，MAG 修复另设 5。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="559">G 559–588</button></td></tr>
+<tr><td>jiaozhun_mode</td><td>数据喂给谁</td><td>1 ACC，2 GYR，3 MAG，4 电机。仅 GYR 再看 <code>gyr_mode</code>，1 静止，2 转动。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="611">G 611–624</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1134">G 1134–1164</button></td></tr>
+<tr><td>calibration_need</td><td>哪些结果准备更新</td><td>长度 4 的数值标志，依次 ACC、GYR、MAG、时间。另有长度 5 的 <code>calibrat_signal</code> 选择 GYR 求解数据。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1209">G 1209</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1566">G 1566–1573</button></td></tr>
+</tbody></table>
+<p>观察模式按下“结束”只设置 <code>stop_sign</code>。<code>stop_data_button_Callback</code> 才是出厂求解入口。取消会撤掉当前任务标志和完成状态。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1581">G 1581–1586</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1189">G 1189</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2230">G 2230–2239</button></p>
+<h3>串口没有“每次读一帧”的承诺</h3>
+<p>Full 将希望上送的 ID 编成 4 字节位图，ID k 占第 k 位。例如只选 1、4 就是 2¹ + 2⁴ = 18。命令经过项目已有的协议封装，末尾附校验字节，<code>fwrite</code> 按 <code>uint8</code> 同步发送。具体组帧在 <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1021">W 1021–1040</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2197">W 2197–2204</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2240">W 2240–2247</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2283">W 2283–2290</button>，实际读写在 <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2017">W 2017–2045</button>。</p>
+<p>接收先把之前的 <code>Temp_b</code> 与新读出的字节列向量拼起来。找帧头 0x5B，读第 3、4 字节组成的长度 L，整帧占 L+6 字节，倒数第二字节应为 0x5D。再验“前面所有字节的和对 256 取余等于末字节”。函数虽叫 <code>getCRC</code>，实际是累加和。通过后再由 <code>DataDecrypt</code> 按协议版本还原载荷。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1077">W 1077–1118</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1216">W 1216–1257</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2076">W 2076–2078</button></p>
+<div class="note"><b>分帧的边界</b>找到完整帧时会缓存后面的残余字节。若这一轮只有半帧，Full 原版可能直接清空缓存、返回 3。普通流可按两种长度拆开再补齐，QuaRawTime 只接受一种帧长。<code>DataStatus</code> 为 1 表示有解码结果，2 表示没字节，3 表示这批没组成可用结果。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1127">W 1127–1213</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1318">W 1318–1336</button></div>
+<p>看版本是另一个动作。Full 的 <code>ReadVersionVDSuitFull</code> 逐地址 0 到 16 请求，用应答状态和长度判断可用，组织固件、硬件、发布日期。GUI 提示之后重启控制器。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3180">G 3180–3200</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="947">W 947–963</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1043">W 1043–1074</button></p>
+</section>
+<section id="data" data-title="字节、矩阵与节点 ID"><div class="sectno">03　/　字节、矩阵与节点 ID</div>
+<h2>从两个字节追到一颗节点</h2>
+<p>盯住接收返回值 <code>[data_init,Node,DataStatus]</code>。串口里是字节，到了算法层已经是按物理尺度换算的数值矩阵。程序里“校准前”也已经乘过传感器的标称灵敏度。</p>
+<table><thead><tr><th>层次</th><th>MATLAB 里看到的类型和尺寸</th><th>它在表达什么</th></tr></thead><tbody>
+<tr><td>b → bt</td><td>默认 fread 返回数值型 double 字节列，bt 为按帧排的 double 矩阵</td><td>每格先表示一个 0 到 255 的值。线上字节与内存中的 double 不同。帧长相同的先堆成多行。</td></tr>
+<tr><td>cc → Node</td><td>位图数值 → 由 ID 构成的行向量</td><td>Full 应答第 11–14 字节组成掩码；原版对同组取 <code>max(cc)</code> 取位，跨批 <code>union</code>。最大值不等于逐位或，例如 2 与 16 的最大值漏掉位 1。</td></tr>
+<tr><td>d → raw_data</td><td>每两字节合成一个 16 位数的数值，运算仍为 double</td><td>按高字节 × 256 + 低字节。先取无符号时间，再给一般数据恢复符号、乘比例因子。</td></tr>
+<tr><td>data_init</td><td>Full 每批 n×271 或 n×406 的 double 矩阵</td><td>一行一个解码时刻，一批可能有多行。27 个固定位置加末尾一列 <code>keynum</code>。节点少时不会重新紧密排列。</td></tr>
+<tr><td>Node_need</td><td>数值行向量，<code>intersect(Node,所选 ID)</code></td><td>Full 的 Node 是本次上送以来出现过的 ID 集合，某一行可能是补值。首个 ID 通常是交集最小者。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="591">G 591</button></td></tr>
+<tr><td>x0 / GetDataInit / acc_data</td><td>宽度相同，行数不同的 double 矩阵</td><td>分别是起始噪声样本、滚动历史、通过筛选的整批样本。先按行追加，最后抽出单颗的 N×3。</td></tr>
+<tr><td>mw / mb / A_can</td><td>3×3 矩阵、ACC 的 3×1 向量、初始 27×1 cell</td><td><code>A_can{5}</code> 是 ID 4 的 1×9 数值行，<code>A_can(5)</code> 是装着它的 cell。外层 <code>CalibrationParam.CanAll</code> 是 struct。</td></tr>
+</tbody></table>
+<h3>线上的 16 个字，为什么变成了 15 列</h3>
+<p>Full 普通流每节点 10 个 16 位字。QuaRawTime 每节点 16 个字，依次为 4 个四元数分量、10 个普通测量字、2 个时间字。前 9 个测量字留下，第 10 个位置改放主机时间，两个时间字拼成一列，四元数挪到末尾。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="49">W 49–59</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1116">W 1116–1127</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1255">W 1255–1318</button></p>
+<table><thead><tr><th>节点内列号</th><th>10 列普通流</th><th>15 列出厂流</th></tr></thead><tbody>
+<tr><td>1–3</td><td colspan="2">ACC XYZ，乘 8×9.8/32768，单位 m/s²。0x10 0x00 合成 4096，恰为 9.8。</td></tr>
+<tr><td>4–6</td><td colspan="2">GYR XYZ，乘 0.07π/180，单位 rad/s。0xFF 0xFE 对应 −2 计数，约 −0.00244346 rad/s。</td></tr>
+<tr><td>7–9</td><td colspan="2">MAG XYZ，乘 8/32768，工程按 G 表示。</td></tr>
+<tr><td>10</td><td>附加测量字 × 1/256。此处没有明确命名，别直接当时间。</td><td>主机相对时间，单位秒，整批共用一次 nanoTime 读数。</td></tr>
+<tr><td>11</td><td>已进入下一节点</td><td>设备时间。无符号高字 × 65536 + 低字，加回绕补偿后除以 10⁶ 得秒。</td></tr>
+<tr><td>12–15</td><td>已进入下一节点</td><td>设备上报的四元数 [w,x,y,z]。除 10000，大于 1 减 2.1，小于 −1 加 2.1，按原协议处理。</td></tr>
+</tbody></table>
+<div class="demo" id="indexLab">
+<h4>试一下　换节点，列号跟着变</h4>
+<label>硬件 ID <input id="idx" type="range" min="0" max="26" value="4"><output id="idNum">4</output></label>
+<label>每节点列宽 <select id="stride"><option value="15">15　出厂流</option><option value="10">10　普通流</option></select></label>
+<div id="cells" class="cells"></div><div class="formula" id="colFormula">ID 4 × 15 + (1:3) = 61:63</div>
+<p id="colHint"></p>
+</div>
+<p>程序用 <code>getDataIndex</code> 拼出 <code>ID × 每节点列宽 + 节点内列号</code>。例如选 [1,4]，ACC 是 [16,17,18,61,62,63]。<code>FindNode</code> 返回给定列表里的位置，<code>FindNode([1,4],4)</code> 返回 2。硬件 ID 4、列表第 2 个、参数 cell 第 5 个、ACC 第 61 列是四个不同概念。<button class="loc" title="查看 MATLAB 定位命令" data-key="IDX" data-line="1">IDX 1–10</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="FIND" data-line="2">FIND 2–6</button></p>
+<details><summary>为什么没有发送数据的节点也可能有数值？</summary><p>普通流会把上一批末行复制进底板，再覆盖这一批收到的节点。分包长度不同时，短的一组可能用末行填齐。Full 的 15 列流先建零矩阵再填收到的列。加上 <code>self.Node</code> 取历史并集，仅检查 <code>Node_need</code> 无法证明每一行每颗都有新测量。原码 <code>d&gt;32768</code> 才转负，0x8000 会被解成正 32768，和标准 int16 在这个边界不一致。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1120">W 1120–1126</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1173">W 1173–1194</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1260">W 1260</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1313">W 1313–1325</button></p></details>
+<h3>MATLAB 语法只抓这几件事</h3>
+<table><thead><tr><th>表达式</th><th>放到这个项目里怎么读</th></tr></thead><tbody>
+<tr><td>data(:,61:63) / data(end,:)</td><td>取所有行的第 61 到 63 列 / 取最后一行全部列。MATLAB 位置从 1 起。</td></tr>
+<tr><td>[acc_data;data_init] / [base_data,keynum]</td><td>前者向下添行，后者向右添列。</td></tr>
+<tr><td>sum(X.^2,2) / mean(X) / std(X)</td><td>N×3 上逐元素平方后每行求和 → N×1；后两者通常按列算 → 1×3。标准差衡量波动，默认用 N−1 作分母。</td></tr>
+<tr><td>.* / * / ' / \</td><td>逐元素相乘、矩阵乘法、实数转置、解线性方程或最小二乘。<code>std</code>、<code>mean</code> 和反斜杠的作用可在配套练习里逐步看。</td></tr>
+<tr><td>global / handles / 函数返回值</td><td>主循环赋给全局 <code>data_init</code>，<code>get_acc</code> 通过同名 global 读取，所以形参里找不到这批数据。方向检测函数则显式传入并返回中心、计数和状态。handles 用于访问界面控件。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="427">G 427–435</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="833">G 833–835</button></td></tr>
+</tbody></table>
+</section><section id="basic" data-title="设备检测的三层判断"><div class="sectno">04　/　设备检测的三层判断</div>
+<h2>设备检测到底检查了什么</h2>
+<div class="talk"><b>口头回答</b>我把基础检测拆成三层。第一层查在线节点，第二层读设备内原有校准参数，第三层查校准前数据的变化是否异常。三层分别回答“有没有、参数像不像有效值、传感器有没有正常变化”。检测出现报警还要根据具体是哪一层来排查。</div>
+<p>界面 <code>DataDetectButton_Callback</code> 只切换面板。真正执行的是 <code>startDetectButton_Callback</code>。先让设备静置，显示连接时读出的频率和电压，再开始下列动作。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="4096">G 4096–4100</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2379">G 2379–2414</button></p>
+<h3>第一层　有哪些节点回过数据</h3>
+<p>对 <code>NodesAll</code> 开校准前流，检查有无回应。随后外层 5 次读取，每次先等约 0.1 秒，节点取并集。与机型应有节点做 <code>setdiff</code> 得缺失项，点亮绿点或红点。零节点直接返回，缺部分会提示并继续。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2410">G 2410–2462</button></p>
+<p>例子只看三个节点。应有 [0,1,4]，各次分别出现 [0,4] 和 [0]，最终已见 [0,4]，缺 1。好处是一次偶发缺包不会立刻报缺点，代价是中途掉线仍可能显示在线。Full 的 <code>self.Node</code> 在同一次上送中也在累计历史。</p>
+<h3>第二层　原来写过的参数像不像有效值</h3>
+<p><code>cc_bad_mini</code> 逐个读有效地址。Full 一般节点返回一行，手掌地址可以返回一组。每行 28 个数的前 27 个依次拆成 ACC、GYR、MAG 三组九参数。读取失败会把该地址列到三类异常。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2273">G 2273–2359</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="695">W 695–735</button></p>
+<table><thead><tr><th>检查对象</th><th>实际会记异常的主要条件</th></tr></thead><tbody>
+<tr><td>通用</td><td>完全等于 [0,0,0,1,1,1,0,0,0] 的单位校正，或任一对角值与 1 的距离 ≥0.5。单位校正很像未标定的默认值。</td></tr>
+<tr><td>ACC / MAG</td><td>进入异常分支后，任一交叉项绝对值 ≥0.2。ACC 的早期通过条件有括号问题，见下文。</td></tr>
+<tr><td>GYR</td><td>普通节点的交叉项绝对值 ≥0.1，手套分支是 &gt;0.1。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2312">G 2312–2317</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2340">G 2340–2345</button></td></tr>
+</tbody></table>
+<p>这里有“快速通过”和“明确报错”两层判断。没有满足快速通过条件，也可能不被列为坏。例子是比例 1.2、交叉项 0，它超过了 ACC 快速检查的 0.1 范围，却没到 0.5 的报错线。另一个细节是 <code>abs(d(7:9)&lt;0.1)</code> 对比较结果取绝对值，大负值可能绕过后面的严检。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2303">G 2303–2308</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2331">G 2331–2336</button></p>
+<h3>第三层　为什么先差分，再做聚类</h3>
+<p><code>get_data_init_mini</code> 再开一次校准前流。<code>num</code> 在一次 <code>DataStatus==1</code> 后加 1，累计 <b>120 个成功读取批次</b>。每批可能多行，拼完才取实际行数 n。循环没有总超时，通信中断时可能一直等。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2255">G 2255–2271</button></p>
+<p>假设某轴连续读数是 [10,11,12,42,13]。一阶差分为 [1,1,30,−29]，消去了固定偏置，跳变很显眼。二阶差分是 [0,29,−59]，表示相邻变化量又变了多少。常数和匀速直线的二阶差分都是零，因而这项判断只能提供“可疑”线索。</p>
+<ol>
+<li><b>一阶差分做一维 K-means。</b> ACC 先算每行模长再差分，GYR 与 MAG 对每轴独立差分。各用 3 类，按到中心的平方距离归类，用类内均值更新中心，反复进行，直到分配趋于稳定。类号没有好坏含义。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2467">G 2467–2510</button></li>
+<li><b>同时看跳幅和频度。</b> 取最大类行数 m，计算 <code>p=1−m/n</code>。最大中心减最小中心需严格大于 20000，同时 ACC 或 MAG 的 p&gt;0.05，GYR 的 p&gt;0.2。这两个条件要同时成立。差分只有 n−1 项，分母仍用原始 n。GYR 循环扫到第 5 类，实际只聚 3 类。</li>
+<li><b>二阶差分独立兜底。</b> 对三种传感器的每根轴计算 <code>diff(diff(axis))</code>。任一轴的精确零值次数 &gt;0.7n，或绝对值 &gt;20000 的次数 &gt;0.3n，或前一项聚类异常，就把该传感器列为可疑。三类异常节点取并集，标红并输出分类列表。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2511">G 2511–2553</button></li>
+</ol>
+<div class="note warn"><b>最值得向 mentor 说明的量纲问题</b>Full 的 ACC 单轴最大约 78.4 m/s²，GYR 约 40 rad/s，MAG 约 8 G。即使一轴在正负满量程之间来回跳，ACC 二阶差分绝对值最多约 313.6。按这里正常解码范围，20000 的两条大跳变规则都达不到。“二阶差分等于 0”仍能触发。阈值可能来自原始计数域，这是推断，需对照历史实现或异常样本验证。不能由此直接指定替代阈值。</div>
+<p>绿点代表已见，人体区域颜色则可能来自原始数据异常；参数异常主要看文本。下一步若发现缺点先查连接，参数问题可先重读，跳变或卡死先静置复测并追原始包。只看总体颜色容易误判。</p>
+</section>
+<section id="quality" data-title="六面静态与旋转动态检测"><div class="sectno">05　/　六面静态与旋转动态检测</div>
+<h2>性能检测为什么还要翻面、转圈</h2>
+<p>基础检测问读数有没有明显异常。静态和动态性能检测都请求 <code>SendDataAfter</code>，检查现有设备校正后的表现。这里的“动态”针对磁力计，和出厂 GYR 动态转台试验是两件事。</p>
+<h3>静态性能　六面看重力和零速</h3>
+<p><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2590">G 2590–2671</button> <code>StatusPropertyButton_Callback</code> 让盒子六面静置。先过 20 个成功读批次，历史只保留最近 20 行。把当前每一行和历史逐轴比较。ACC 用固定 σ=0.02、GYR 用 0.002，差值小于 3√2σ 的计数，两组各须达到 0.95×节点数×3×20−1。任一行不稳，整批不收。用首节点末行 ACC 判面，每面计 50 次，满六面结束。</p>
+<table><thead><tr><th>按节点打分</th><th>性能下降</th><th>较严重，提示二次校准</th></tr></thead><tbody>
+<tr><td>ACC 每行 e = |‖a‖−9.8|</td><td>e &gt;0.2 的行数 &gt;60</td><td>e &gt;0.4 的行数 &gt;60，先判此项</td></tr>
+<tr><td>GYR 各轴 |GB(ω)| / w_s</td><td>任一轴 &gt;10 个计数，即 0.7°/s 以上</td><td>任一轴 &gt;30 个计数，即 2.1°/s 以上，先判此项</td></tr>
+</tbody></table>
+<p><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2691">G 2691–2704</button> 这里 60 来自 50×6×0.2，代码没有按真实入选行数重算。比如收了 500 行，61 行误差超过 0.4 也会判严重。<code>GB.m</code> 按列排序，两头各去掉 floor(0.1N) 行，对中间值取均值，减弱尖峰影响。再除 <code>w_s=0.07π/180</code>，换回计数。检测用截尾均值，后面静止 GYR 校准用普通均值。图形着色先检查“下降”再查“严重”，跨项目冲突时应以分项结果为准。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2710">G 2710–2715</button></p>
+<h3>动态性能　看磁场是否仍有方向相关的偏差</h3>
+<p><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2776">G 2776–2839</button> 提示穿戴后在磁场稳定处转 2 到 3 圈，约 5 秒准备、10 秒采集。累计行数超过 10 后，在包含本批的最近 10 行中，只要有一列 MAG 的标准差 &gt;0.007，就追加整批。标准差在这里判断数据有没有变化。</p>
+<p><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2851">G 2851–2865</button> 对每颗节点取三轴 m，按<a href="#mag">球拟合</a>求应加的偏移 MO。令 d₁=‖m‖、d₂=‖m+MO‖。把修正前后模长之差去掉均值，再算标准差。加减常数不改变标准差，故等价于 <code>std(d1-d2)</code>。大于 0.02 判严重，否则大于 0.01 判下降。曲线画的是逐行绝对值，图上色带从 0.02、0.04 开始，和判级阈值不同。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2888">G 2888–2892</button></p>
+<div class="talk"><b>为什么不用修正后的标准差直接判？</b>动态检测关心“如果再平移一次，修正量会不会随朝向变化很大”。一个偏心但很圆的球平移后可以非常圆，此时 std(d₂) 接近零，却恰恰需要显著修正。配套合成例子里 std(d₁−d₂)≈0.02363，std(d₂)≈0。这两项回答的是不同问题。</div>
+</section><section id="select" data-title="ACC 判稳与 24 面"><div class="sectno">06　/　ACC 判稳与 24 面</div>
+<h2>翻一面，为什么有时不涨进度</h2>
+<p>从 <code>ACC_button_Callback</code> 进入主循环。只要收到有效批次，就把这一批交给 <code>get_acc</code>。先回答“这一批稳不稳”，再回答“最后的方向是哪一面”，最后才决定保存哪些行。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1119">G 1119–1131</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="611">G 611–613</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="833">G 833–892</button></p>
+<h3>先测出这套设备静止时有多吵</h3>
+<p>开始时让整个盒子不动。每批 n 行都并到 <code>x0</code>，累计至少 200 行，可能略超出。<code>w_std=std(x0)</code> 给每一列标出典型波动大小 σ。60 Hz 的 200 行约 3.33 秒。这些行用于建立基线，不直接追加到拟合样本。起步时乱动可能使门限过宽；某列 σ 恰为零，严格小于零的条件又永远无法满足。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="836">G 836–859</button></p>
+<p><code>len=max(round(frequency*0.2),20)</code>。60 Hz 时为 20 行，实际约 0.33 秒。基线后另累计至少 len 行才开始判断。<code>GetDataInit</code> 在每批判断结束后才追加并截断，保存最近 len 行，包含未通过的批次。刚翻完面时里面还留有运动数据，等它们滑出窗口后才可能稳定。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="861">G 861–869</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="891">G 891–892</button></p>
+<h3>3√2 和 90% 是怎么用的</h3>
+<p>假如同一轴两次静止测量的独立噪声方差都为 σ²，做差后方差约 2σ²，标准差就是 √2σ。源码取约三倍的差值标准差做门限。这是理解门限的统计解释，实际采样会相关，不能由此承诺固定误报率。</p>
+<div class="formula">某次比较通过 ⇔ |当前行这一轴 − 历史某行同一轴| &lt; 3√2 × 该列 σ
+ACC、GYR 各自通过次数 ≥ 0.9 × (3 × 参与节点数 × 历史行数) − 1
+当前批的每一行都要同时过这两道门</div>
+<p>比如选 2 颗、历史 20 行，每组有 120 次比较。ACC 107 次、GYR 107 次就过。ACC 120 次但 GYR 106 次也不行。一行没过，整批不收。这里检验的是读数相对稳定，匀速转台也能稳定，所以动态 GYR 可以复用它。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="818">G 818–830</button></p>
+<div class="demo" id="stableLab"><h4>自己试一次判稳</h4><label>ACC 通过数 <input id="ac" type="range" min="0" max="120" value="112"><output id="acv"></output></label><label>GYR 通过数 <input id="gy" type="range" min="0" max="120" value="106"><output id="gyv"></output></label><p id="stResult"></p></div>
+<h3>一面是一个方向范围</h3>
+<p><code>DetectorMultFace</code> 收到首个参与节点、当前批末行的 ACC 三分量。除以模长变成单位向量 u，用点积算与每个已存中心 c 的夹角。<code>acos((u·c)/(‖u‖‖c‖))×180/π</code>。向量越同向，点积越接近 1。安装包中的 <code>AcosAngle</code> 将余弦夹到 [−1,1]，防止浮点越界；零向量依然没有方向。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="871">G 871</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="FACE" data-line="11">FACE 11–35</button></p>
+<p>如果存在夹角严格小于 10° 的中心，取第一个匹配的；如果不存在，就把当前单位向量作为新中心。中心不更新、不求最近邻、不预设 24 个法向。理论上正好 10° 不算命中。中心数可以超过 24，检查的是满足次数的中心数。</p>
+<table><thead><tr><th>状态</th><th>这次的含义</th><th>调用者做什么</th></tr></thead><tbody>
+<tr><td>0</td><td>这个方向早已收够</td><td>不追加，换方向。切回已满面可能标黄。</td></tr>
+<tr><td>1</td><td>有效且当前面还没到 50</td><td>蓝色进度，追加整批。</td></tr>
+<tr><td>2</td><td>本次正好收够一面，全部还未完成</td><td>标红、追加整批、蜂鸣。</td></tr>
+<tr><td>3</td><td>完成面数已达到目标，覆盖状态 2</td><td>ACC 触发求解，没有追加这一批。动态 GYR 则勾选本档并停采。</td></tr>
+</tbody></table>
+<p><button class="loc" title="查看 MATLAB 定位命令" data-key="FACE" data-line="55">FACE 55–104</button> 检测器按输入行数加计数。调用者每次传入一行，所以一批加 1。拿到状态 1 或 2，调用者保存的是当前整批，所有节点一起进入 <code>acc_data</code>。分批方式因此会影响最终样本。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="872">G 872–883</button></p>
+<div class="demo" id="faceLab"><h4>一批 3 行，恰好第 50 次</h4><label>此前完成的面数 <input id="complete" type="range" min="0" max="23" value="23"><output id="compNum"></output></label><label>当前面已有次数 <input id="times" type="range" min="0" max="50" value="49"><output id="timeNum"></output></label><p id="faceOut"></p><small>假设已通过判稳且命中同一中心。调整次数，观察状态 0、1、2 和 3。</small></div>
+<h3>把一次真实记录对回源码</h3>
+<p>本机 12 月 29 日 18:15:58 的 Full 记录，采样率 60 Hz。<code>selected.mat</code> 中 <code>acc_num</code> 是 24×1，每项恰为 50。<code>acc_data</code> 是 2264×406。与对应回放逐行掩码核对，10,125 行中入选 2,264 行，涉及 1,199 个批号。原记录第 220 行是第一条入选样本。这个例子正好说明 24×50 是判面计数，最后一批没有存，行数又会超过批数。</p>
+<p><b>为什么要 24 个方向？</b>如果只有理想的 ±X、±Y、±Z 六个方向，xy、xz、yz 交叉列始终是零，无法可靠识别交叉影响。斜向样本补足约束。24 是此实现的采集目标，不是唯一的数学最小值；若全挤在某个窄区域，凑够面数也可能病态。</p>
+</section>
+<section id="fit" data-title="九参数与五轮椭球拟合"><div class="sectno">07　/　九参数与五轮椭球拟合</div>
+<h2>九个数是怎样算出来的</h2>
+<div class="talk"><b>先讲一根轴</b>假设正朝上读 10.2，反朝上读 −9.6。中心在 0.3，半跨度 9.9。先减 0.3 再乘 9.8/9.9，就把两端拉回 ±9.8。写成 y=kx+b，k≈0.98990，b≈−0.29697。参数里的 b 是最终加到输出上的数，和原始零点偏移 0.3 有符号与尺度差别。</div>
+<p>三维还要解决“明明只沿 X 响应，Y 也跟着变”的串扰。用三项平移 b 把中心挪回原点，矩阵 M 的三个对角值调各轴比例，三个对称交叉项处理 XY、XZ、YZ。用列向量表达为 <b>y=Mx+b</b>。在 MATLAB 里一个样本排成一行，ACC、MAG 对一批数据计算 <code>Y=X*mw'+mb'</code>。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1386">G 1386–1395</button></p>
+<div class="formula">保存顺序　[ bx, by, bz, M11, M22, M33, M12, M13, M23 ]
+校正后 X 分量 = M11·x + M12·y + M13·z + bx
+校正后 Y 分量 = M12·x + M22·y + M23·z + by
+校正后 Z 分量 = M13·x + M23·y + M33·z + bz</div>
+<div class="demo" id="ellipseLab"><h4>看二维切面　为什么只减均值还不够</h4>
+<svg viewBox="0 0 620 256" role="img" aria-label="左侧为带偏置、缩放和轴间串扰的椭圆样本，右侧为逐步校正结果"><g fill="none" stroke="#cbd9d9"><path d="M20 124H295M154 12V230M326 124H600M464 12V230"/><g stroke="#789791" stroke-dasharray="4 4"><circle cx="154" cy="124" r="71"/><circle cx="464" cy="124" r="71"/></g></g><g id="ptsL" fill="#aa5711"></g><g id="ptsR" fill="#007066"></g><g fill="#1d3b4c" font-size="15" text-anchor="middle"><text x="154" y="249">原读数</text><text x="464" y="249">当前校正结果</text></g></svg>
+<label><input type="checkbox" id="move" checked> 消除偏移</label><label><input type="checkbox" id="stretch" checked> 校正缩放与耦合</label><p id="ellipseHint"></p><small>合成示意。虚线是理想圆，开关直接用已知误差做逆变换。实际程序需要从很多样本估计这些参数。</small></div>
+<h3>第一步　把“每个点一样长”改成线性方程</h3>
+<p>每个节点独立算。对 ID 4，<code>Data=acc_data(:,61:63)</code>，本例 2264×3，目标 <code>Md=9.8</code>。让校正后模长的平方接近同一个常数。展开 ‖Mx+b‖² 得 xᵀMᵀMx + 2bᵀMx + bᵀb。把常数移到右侧并归一化，得到 xᵀAx + 2cᵀx ≈ 1。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1333">G 1333–1354</button></p>
+<div class="formula">每个样本 [x,y,z] 变成一行
+Hᵢ = [x², y², z², 2xy, 2xz, 2yz, 2x, 2y, 2z]
+例如 [1,2,3] → [1,4,9,4,6,12,2,4,6]
+所有行组成 H，求 H·u ≈ 全 1 列向量</div>
+<p>乘 2 是因为对称矩阵中 xy 和 yx 各出现一次。变量 x、y、z 读取后都已知，未知量是 9 个系数 u，所以对 u 是线性的。上千行很难同时精确成立，就使所有 <code>(Hᵢu−1)²</code> 之和最小。原版 <code>W0=(x'*x)^-1*x'*ones(n,1)</code> 用正规方程显式求逆。这里小写 x 是设计矩阵，<strong>W0 还不是最终九参数</strong>。这一步最小化的是代数残差，不是点到球面的几何距离。</p>
+<h3>第二步　从二次项恢复可以直接乘读数的矩阵</h3>
+<p>先按首个系数符号统一正负。前 3 个填 A 的对角线，4–6 填 A 的对称交叉位置，7–9 是 c。因为长度平方中出现的是 RᵀR，需找到 RᵀR=A。<code>Orthogonal.m</code> 对 A 做特征分解，对特征向量做 Gram–Schmidt 正交化并归一，再用 <code>R=V diag(√λ) Vᵀ</code> 得到对称平方根。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1355">G 1355–1362</button></p>
+<p>如果 A 的对角元素是 [4,1,0.25]，R 的对角元素就是 [2,1,0.5]。这个例子说明 R 还带缩放，不能仅凭函数名把它理解成纯旋转矩阵。平移量由 <code>Rᵀb=c</code> 解出，等价于源码的 <code>bb{ii}=ww{ii}'^-1*W0(7:9)</code>。数据更新为 <code>Mt*R'+b'</code>。若方向不足、A 有负特征值，开平方可能出复数。整体翻符号不能保证正定。</p>
+<h3>第三步　五轮怎样合成一次校正</h3>
+<p>每轮在上一轮结果上重拟合。若 y₁=R₁x+b₁、y₂=R₂y₁+b₂，则 y₂=R₂R₁x+R₂b₁+b₂。第一轮的偏置也会被第二轮缩放，所以不能直接相加。代码用内层循环把后面所有变换乘回前面的偏置。练习用等价递推 <code>M←R·M，b←R·b+c</code>。固定五轮是实现选择，没有收敛判据。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1347">G 1347–1373</button></p>
+<p>最后令 <code>s=Md / mean(‖Mt‖)</code>，矩阵和偏置一起乘 s，恢复真实尺度。查看校正前后模长、三维点云、对角偏离 1 与交叉项大小。单轮矩阵对称，多轮连乘未必严格对称，保存时只取上三角。比较复现时要保留原乘法方向。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1386">G 1386–1395</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1411">G 1411–1436</button></p>
+<div class="note"><b>实际数据带来的直觉</b>4 号节点首条入选样本的模长从 9.69828 变成 9.80490 m/s²。对所有 2,264 行计算 √mean((‖a‖−9.8)²)，由 0.07782 降到 0.01188 m/s²。这个 RMSE 是复算指标。原 GUI 在这里画曲线。用同批拟合数据看误差属于拟合检查，验收还要用独立方向或新采记录复测。</div>
+<details><summary>为什么九个参数足够描述这里的误差，却不能确定安装方向？</summary><p>只约束长度时，任意正交旋转 Q 都满足 ‖Qy‖=‖y‖，所以单靠这批数据无法确定额外的整体旋转。对称矩阵提供 6 个独立线性参数，加上 3 个偏置，足以描述所拟合的椭球形状和中心。传感器与人体骨段的安装姿态仍需要别的参考。</p></details>
+</section><section id="mag" data-title="MAG 球拟合与列宽疑点"><div class="sectno">08　/　MAG 球拟合与列宽疑点</div>
+<h2>MAG 为什么比 ACC 多算一步</h2>
+<p>重力目标写死为 9.8，磁场目标受地点和环境影响，原版先估计当地场强。理想情况下转动只改变分量。固定偏移会使球心偏离原点，方向相关的比例变化会把球拉成椭球。工程分别用偏置和矩阵描述，常对应硬铁与软铁影响。环境本身一直变化时，一个固定的补偿矩阵无法消除所有误差。</p>
+<ol>
+<li><b>转动选样。</b> <code>MAG_button_Callback</code> 清空历史、开始计时，设置 35 秒。前 5 秒准备，约 30 秒收集。<code>get_mag</code> 先追加本批，用累计历史中的磁场列判断是否有任一列 <code>std&gt;0.007</code>，通过就收整批。判断完成后才截到最近 len 行，所以检查瞬间可以超过 len。到时转求解。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1167">G 1167–1185</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1072">G 1072–1100</button></li>
+<li><b>球拟合。</b> 对一个点 m，令 ‖m+o‖²≈r²，展开得 ‖m‖²≈−2m·o+r²−‖o‖²。设计矩阵为 N×4 的 <code>[-2*Data,ones(n,1)]</code>，目标是每行的模长平方。线性最小二乘前 3 项 o 是要加的补偿，几何球心为 −o。第 4 项加回 ‖o‖² 再开根号得 r。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1338">G 1338–1344</button></li>
+<li><b>五轮椭球。</b> 把 r 作为 Md，仍从原始 Data 开始走和 ACC 相同的五轮，最后缩放到 r，存入 <code>M_can{ID+1}</code>。第一步算出的 o 并未再预先叠加一次。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1346">G 1346–1395</button></li>
+</ol>
+<div class="note warn"><b>出厂 MAG 的 10 / 15 列冲突</b>采集来自 15 列流，但 <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1092">G 1092–1094</button> 的筛选和画图按 10 列取，<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1339">G 1339</button> 的真正拟合按 15 列取。ID 4 被筛选的是 47–49 列，即 ID 3 的 ACC Y、Z 和 GYR X，正确 MAG 是 67–69 列。若只有 ID 1 和 4，按 10 列给 ID 1 取到 17–19，恰是 ID 1 的 ACC Y、Z 和 GYR X。只用 ID 0 测试，两种算法都会取 7–9，暴露不了问题。</div>
+<p>本机 12 月 30 日 10:09:19 的同一份 15 列记录共 2,066 行。现有 MATLAB 对照日志显示，固定 10 列选了 1,800 行，按实际布局选了 1,576 行，两者相差 224 行。ID 1 在前者第三轮出现非实结果，按 15 列取时两个节点均得到实数结果。另一次 10:05 的 10 列校准后记录，两种索引均选了 473 行。此处证实的是索引会改变选样，尚不足以证明改列宽后一定可生产下发。求解还受方向覆盖和环境影响。</p>
+<p class="foot">可核对仓库下的 local/mag-20261230-100919-511/matlab-check.log、qua-stride/mag-stride.txt 和 local/mag-20261230-1005/after-stride/mag-stride.txt。不同记录不能直接比较质量，只在同一份记录内改变索引。</p>
+</section>
+<section id="gyr" data-title="GYR 多档与时钟"><div class="sectno">09　/　GYR 多档与时钟</div>
+<h2>GYR 为什么要既转又停</h2>
+<p>如果读数模型是 y=kx+b，只知道 x=0 时输出应该为零，仍然无法确定 k。动态时已知转速模长，能估比例和轴间项；最后再用静止段消除剩余零偏。计时误差影响积分，又要单独估计。</p>
+<h3>先分段采，再勾选联合求解</h3>
+<p>下拉菜单前 3 项选择动态档，4 为静止。动态调用 <code>get_gyrWithSpeed</code>，一批过长会先只留最后 len 行。起始至少 200 行估噪声，σ 额外乘 1.5。之后仍查 ACC 和 GYR 的变化是否稳定，再按第一节点末行的 <b>GYR 方向</b> 判 24 面，每面计 50 次。方向是转轴在传感器坐标系内的投影，不能把 24 面理解成围绕同一根轴连续转 24 圈。算法没有逐批验证读数一定等于目标速度。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="894">G 894–979</button></p>
+<p>静止调用 <code>get_gyrWithStill</code>，先采至少 200 行，再通过滑窗累计至少 1000 行有效静止样本，完成后自动勾静止与时间。这里按行数累积，并非按 1000 批。动态完成勾对应档并停采，不会像 ACC 那样直接求解。最后 <code>stop_data_button_Callback</code> 看勾选框拼段。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="983">G 983–1052</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1207">G 1207–1211</button></p>
+<table><thead><tr><th>Signal 顺序</th><th>输入</th><th>默认目标或作用</th></tr></thead><tbody>
+<tr><td>1　8000</td><td>gyr_data_8000</td><td>0.1737190500 rad/s</td></tr>
+<tr><td>2　24000</td><td>gyr_data_24000</td><td>0.5192244612 rad/s</td></tr>
+<tr><td>3　36000</td><td>gyr_data_36000</td><td>0.7646230272 rad/s</td></tr>
+<tr><td>4　静止</td><td>gyr_data_static</td><td>校正后的三轴均值趋近 0</td></tr>
+<tr><td>5　时间</td><td>前三档和静止中已选各段的两列时间</td><td>拟合主机时间相对设备时间的斜率</td></tr>
+</tbody></table>
+<p>8000 等是档位标签，不可直接代作 rpm。只要选了动态档，主程序按电机 ID 查 <code>CalibrationParam.MotorList</code>。原码要三档字段全在才用 <code>GYRCalibrationFunctionWithSpeed</code>，缺一档就整组回退 <code>GYRCalibrationFunction</code> 的默认常量，哪怕仅选择一个档。两个函数求解逻辑相同，区别在目标速度来源。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1212">G 1212–1253</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1302">G 1302–1306</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="14">GYR 14–25</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="GS" data-line="14">GS 14</button></p>
+<h3>到底几套算法</h3>
+<table><thead><tr><th>输入</th><th>实际运算</th></tr></thead><tbody>
+<tr><td>没有动态段</td><td>初始 w=I、b=0，跳过九参拟合。若仅静止，就有 b=−mean(DataStatic)。此时新生成的是单位线性矩阵，不能说原来设备的比例必定保留。<button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="44">GYR 44–49</button></td></tr>
+<tr><td>一个动态段</td><td>同一目标速度 Y。设计矩阵 N×9，五轮椭球后取 s=Y / mean(‖Xw+b‖)。<button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="53">GYR 53–105</button></td></tr>
+<tr><td>两个或三个动态段</td><td>把各段三轴按行拼为 X，目标速度重复到对应每一行，形成 N×1 的 Y。设计矩阵第十列直接追加 Y，右端仍是全 1。取前九项恢复矩阵与偏置，最后 s=mean(Y ./ ‖Xw+b‖)。这是逐行比值的均值，样本更多的档贡献更大。<button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="106">GYR 106–174</button></td></tr>
+<tr><td>额外勾选静止</td><td>先算 Z=DataStatic*w+b，再加补偿 −mean(Z)，即 b←b−mean(Z)。静止行没有当作速度 0 混进椭球。动态优化率先于这一步打印。<button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="176">GYR 176–187</button></td></tr>
+</tbody></table>
+<p>动态分支打印的偏差是 <code>mean(abs(模长−目标))</code>，改善率是 (原偏差−新偏差)/原偏差。原偏差接近 0 时百分比不稳。GYR 最终代码按行用 <code>X*w+b</code>，ACC/MAG 用 <code>X*mw'+mb'</code>，移植时不要把两处都凭习惯改成相同转置。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1309">G 1309–1331</button></p>
+<div class="talk"><b>有一个便于手算的例子</b>4 号节点静止记录里，三轴均值约为 [−0.00743,−0.00626,−0.00283] rad/s。只走静止校准会加上相反数。校正后均值可接近零，但噪声仍在，每一行不会都恰好为零。</div>
+<h3>时间校准只改变走速</h3>
+<p>第 10 列是主机相对秒数，第 11 列是设备秒数。先处理设备计数器回绕。Full 比较当前计数与上批末值，若差 &lt;−33620224，则按分组加回一周期。身体或单传感器用 (2³²−1)/36，手套组用 (2³²−1)/100；最后除 10⁶。这个操作修复突然倒退，和后面的时钟比例拟合解决不同问题。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1266">W 1266–1316</button></p>
+<p>对每个已选段，把两列各减去该段第一行的值，再按 8000、24000、36000、静止顺序纵向拼接。各段重新从零计，段间拆装或等待时间不进入回归。<code>time_static</code> 这个名字容易误导，里面可以包括动态段。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1281">G 1281–1299</button></p>
+<div class="formula">t主机 ≈ k × t设备 + c
+设计矩阵 = [设备秒数, 一列 1]，目标列 = 主机秒数
+输出 time_rate=k。未选时间时返回 1。</div>
+<p><button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="28">GYR 28–42</button> 用所有样本拟合直线，只取斜率。若设备 10.02 秒对应主机 10 秒，k≈0.998004。设备多走了，乘略小于 1 的系数来缩短。积分用相邻时间差，固定截距会抵消。主机读数一批共享，受排队和调度影响，斜率是相对走速估计。只勾时间而没有任何数据段，或设备时间不变，都无法可靠估计。</p>
+</section>
+<section id="motor" data-title="电机、四元数与误差"><div class="sectno">10　/　电机、四元数与误差</div>
+<h2>电机转得多快，怎样知道</h2>
+<p>先区分两个用途。电机测速用一颗 IMU 估某个档的真实参考速度，保存到电脑。动态 GYR 校准把这个速度当已知参考，求每颗 IMU 自己的误差。参考 IMU 的残余误差也会影响前者。</p>
+<ol>
+<li><b>收五列。</b> UI 提示转前、转后各静置约两秒。<code>get_gyrWithMotor</code> 取首个参与节点的三轴角速度和两列时间，拼成 N×5 的 <code>gyr_data_Motor</code>。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3836">G 3836–3861</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1054">G 1054–1069</button></li>
+<li><b>先用旧 GYR 参数。</b> 停采后 <code>ReadCalibrationRaw</code> 成功就取首行 10–18，重建对称矩阵 gw，计算 <code>GyrList*gw+gb</code>。失败时原码仍会沿用原输入。显示曲线以模长 &gt;0.03 统计均值与 ±2σ。真正的积分门限为 0.02。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3884">G 3884–3924</button></li>
+<li><b>求每一小步转角。</b> 重新拟合主机对设备时间的比例 k。对 <code>MCUTime=k*t设备</code> 做一阶差分，得到 dt。当前角速度 ω 的方向就是瞬时转轴，模长乘 dt 是这一小步角度 θ，单位弧度。模长不超过 0.02 时沿用上一姿态。<button class="loc" title="查看 MATLAB 定位命令" data-key="MOTOR" data-line="13">MOTOR 13–38</button></li>
+<li><b>把许多小转动组合起来。</b> 从单位姿态 [1,0,0,0] 出发，增量四元数为 [cos(θ/2), (ω/‖ω‖)sin(θ/2)]。<code>w_matrix(omega,1)</code> 把四元数乘法写成矩阵，<code>quat1=quat1*A'</code> 后归一，避免误差积累使模长偏离 1。<code>mat_T</code> 做转置。旋转有次序，直接把三个轴的角度各自相加通常不能正确合成姿态。</li>
+<li><b>跨过 ±180° 要接起来。</b> <code>AttitudeAngle</code> 先归一化，按默认 ZYX 转为三个欧拉角，转成度。逐轴差分，若从 179° 到 −179°，差 −358° 改为 +2°，再累加。取累计三分量末值的模长 L。适合本项目的固定轴转台，任意三维动作的欧拉角累计模长未必等于真实路程。<button class="loc" title="查看 MATLAB 定位命令" data-key="MOTOR" data-line="41">MOTOR 41–46</button></li>
+<li><b>取匀速中段。</b> 找模长 &gt;0.02 的行，以有效样本中点为界，左侧找最后一个索引差 &gt;2 的断点，右侧找第一个。取连续段中心附近约一半原始行，均值乘修正比例得 <code>Speed</code>，减少起停段影响。无运动时原函数返回速度、比例都为 0，误差为圈数×360。<button class="loc" title="查看 MATLAB 定位命令" data-key="MOTOR" data-line="49">MOTOR 49–79</button></li>
+<li><b>第二遍积分。</b> 角速度乘修正比例，重新按门限积分。末姿态三个欧拉角的模长为 <code>MotorErr</code>。按电机 ID 和档位保存速度、圈数、比例、误差等。<button class="loc" title="查看 MATLAB 定位命令" data-key="MOTOR" data-line="81">MOTOR 81–98</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3923">G 3923–3963</button></li>
+</ol>
+<div class="note warn"><b>原版把十圈写进了公式</b><code>ErrGYR=3600−L</code>，<code>RateGYR=360C/(360C−ErrGYR)</code>。C=10 时是 3600/L。若实际转十圈，只积分出 3564°，比例约 1.0101。若 C=5 且恰好积分出 1800°，分母为 0。其他圈数不能直接沿用十圈推理。<button class="loc" title="查看 MATLAB 定位命令" data-key="MOTOR" data-line="45">MOTOR 45–46</button></div>
+<p>本机已有的 24000 档十圈数据复算得速度约 0.5190214 rad/s、比例 0.9981763、末姿态误差 8.9423°。界面给出的 (1−MotorErr/(360C))×100% 描述本次首尾闭合情况，无法证明绝对速度精度。完整多转一圈也可能回到同一姿态。</p>
+<h3>另一个“计算误差”按钮只看两个时刻</h3>
+<p><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3803">G 3803–3829</button> 从保存的 15 列记录加载全部行。每节点取第 10 行和 <code>end-10</code> 行的第 12–15 列。比如总长度 42，末端取第 32 行。<code>GYRCalibrationError</code> 算 <code>q_end ⊗ inverse(q_start)</code>，再经 <code>AttitudeAngle</code> 转成滚转、俯仰、偏航的度数。<button class="loc" title="查看 MATLAB 定位命令" data-key="ERR" data-line="7">ERR 7–8</button></p>
+<p>单位四元数的逆是向量部分取负，q 和 −q 代表相同朝向，所以不能比较四个分量之差。若从初始姿态转到绕 Z 正转 90°，终点约为 [0.7071,0,0,0.7071]，输出约 [0,0,90]°。只有起止真实姿态一致，结果才适合解释为回零误差。转一圈回到原位，端点法看不出转了几圈。</p>
+<details><summary>追问到具体角度公式时怎么说</summary><p>对归一化的 [w,x,y,z]，默认 ZYX 分支输出以下三项。atan2 保留象限，结果先是弧度，再乘 180/π。函数还有其他欧拉顺序可选，当前调用没传第二个参数。</p><div class="formula">滚转 X = atan2(2(yz+wx), 1−2(x²+y²))
+俯仰 Y = asin(2(wy−xz))
+偏航 Z = atan2(2(xy+wz), 1−2(y²+z²))</div></details>
+</section><section id="repair" data-title="三种二次修复"><div class="sectno">11　/　三种二次修复</div>
+<h2>二次修复为什么只改三个数</h2>
+<p>这三个入口都主动请求校准后的 10 列数据。假设旧模型已把原始读数 x 变成 y=M旧x+b旧。若仅需再平移 Δb，最终输出就是 M旧x+(b旧+Δb)。因此设备仍收整组九个数，算法新估计的只有前三个，后六项沿用旧值。比例或轴间误差很大时，三参修复能力有限。</p>
+<table><thead><tr><th>入口及操作</th><th>采样和求解</th><th>写回前的组合</th></tr></thead><tbody>
+<tr><td>ACC 修复<br><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3418">G 3418</button></td><td>静置至少 100 行估噪声，固定 20 行历史，10 列判稳，六面各 50 次。求 <code>[2X,1]u≈9.8²−‖X‖²</code>，前三项 AO 为平移量，第四项吸收常数。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3492">G 3492–3541</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3557">G 3557–3576</button></td><td>检查 <code>std(‖X+AO‖)</code>，大于 0.2 则增量置零。否则旧 1–9 加 [AO,六个零]。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3602">G 3602–3633</button></td></tr>
+<tr><td>GYR 修复<br><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3272">G 3272</button></td><td>设 <code>Zerobias_Cor=1</code>。先至少 200 行估噪声，再取至少 300 行稳定数据，取每轴普通均值 μ。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1007">G 1007–1044</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3328">G 3328–3340</button></td><td>旧 10–18 减 [μ,六个零]。例子是旧 bx=0.02，仍读出 +0.003，则新 bx=0.017。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3363">G 3363–3379</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3408">G 3408–3410</button></td></tr>
+<tr><td>MAG 修复<br><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2940">G 2940</button></td><td>盒装按六面旋转或穿戴按动作规范运动，计时总长 35 或 85 秒，含 5 秒准备。10 列选样，球拟合得 MO，只做平移。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2971">G 2971–2976</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3009">G 3009–3048</button></td><td>校后模长标准差大于 0.2 则增量置零。旧 19–27 加 [MO,六个零]。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3071">G 3071–3102</button></td></tr>
+</tbody></table>
+<div class="note warn"><b>三个“修复”回调都可能直接写设备</b>各自读旧参数并调用 <code>write_CanAll_mini</code>。增量置零在旧参数成功读出时意味着沿用旧值，不等于完全跳过通信，读取失败也不能假定一定安全退出。只想学习时，用离线练习或看源码就够了。</div>
+<p>注意 <code>get_gyrWithStill</code> 中有些画图索引仍按 15 列写，而二次 GYR 的判稳和实际均值取 10 列。遇到曲线可疑时，分开检查“拿来画的列”和“拿来算的列”。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="996">G 996</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1026">G 1026</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3374">G 3374</button></p>
+</section>
+<section id="write" data-title="MAT、量化、下发与回读"><div class="sectno">12　/　MAT、量化、下发与回读</div>
+<h2>算完以后，参数去了哪里</h2>
+<h3>先分清两类 MAT</h3>
+<p><b>观测记录。</b> <code>AllData</code> 用于滚动显示，受显示长度限制。<code>SaveAllData</code> 是分块保存缓冲。模式 1、2、4 可走保存分支，以 <code>Param.MatNumber</code> 计块，达到长度后追加 <code>SaveAllData_1…N</code>。关闭收集开关后，要等下一次有效数据进入对应分支才补存尾块。<code>loadSaveAllData</code> 按编号纵向拼回。这些是解码后的矩阵，不能重建原字节流。出厂选样 <code>acc_data</code> 是另一条分支，本机的 selected.mat 是额外留存的验证样本。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="625">G 625–688</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="768">G 768–803</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3763">G 3763–3776</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="LOAD" data-line="2">LOAD 2–14</button></p>
+<p><b>校准参数。</b> <code>stop_data_button_Callback</code> 先建空 cell，逐节点产生结果，加载已有 <code>CalibrationParam.mat</code>，替换本次类别字段，最后更新 <code>CanAll.need</code> 和 <code>CanAll.node</code>、重置运行时标志并保存。可能保留其他类别，但当前类别整列会被新 cell 替换，未参与的节点可能为空。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1201">G 1201–1204</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1399">G 1399–1412</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1438">G 1438–1439</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1540">G 1540</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1566">G 1566–1577</button></p>
+<table><thead><tr><th>字段</th><th>例子或用途</th></tr></thead><tbody>
+<tr><td>CanAll.a / .g / .m</td><td>每节点一个 cell，内容常为 double 1×9。读设备返回的一行里取 1–9、10–18、19–27，原版全写第 28 项填 0。</td></tr>
+<tr><td>CanAll.t</td><td>每节点一个时间比例标量。走单独的时间命令，不能把第 28 个普通参数当成时间。</td></tr>
+<tr><td>CanAll.need</td><td>如 [0,1,0,1] 表示本次写 GYR 和时间；不等于 MAT 里只保存这两类。</td></tr>
+<tr><td>CanAll.node</td><td>Full 取参与节点与 0–16 的交集作为写入地址。实际测量可有 27 颗。右手由地址 5 带 17–21，左手由 8 带 22–26。</td></tr>
+<tr><td>MotorList / MotorParam</td><td>与 CanAll 并列，按电机 ID 索引各速度档、圈数、估计速度、误差等，在 PC 上供 GYR 求解使用。</td></tr>
+</tbody></table>
+<h3>写入不是把 double 直接发给串口</h3>
+<ol>
+<li>点出厂写入，载入文件，按 <code>node</code> 与 <code>need</code> 筛出 CA。三项全选时用 <code>WriteCalibrationRawAll</code>，否则逐类 <code>WriteCalibrationRawSingle</code>。时间另走 <code>WriteCalibrationTime</code>。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1590">G 1590–1645</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1675">G 1675</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1782">G 1782</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1830">G 1830</button></li>
+<li>Full 普通参数写 D0、读 D1。每个数乘 10000 后四舍五入，按原版夹到 ±32768，负数加 65536，再拆成高低字节。比如 1.0009 → 10009 → 0x27 0x19，−0.0123 → −123 → 0xFF 0x85。读回反向合并、恢复符号、除 10000，按每 28 个数重排为一行。±32768 会撞在同一编码，极值需单独处理。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="695">W 695–735</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2360">W 2360–2370</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2449">W 2449–2460</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2618">W 2618–2619</button></li>
+<li>时间写 D2、读 D3。按 <code>uint32(k×10⁹)</code> 拆为 4 个高位在前的字节，回读用移位和按位或合并，再转 double 除 10⁹。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="741">W 741–776</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2547">W 2547–2561</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="2652">W 2652–2653</button></li>
+<li>写函数返回状态 1 为应答有效，2 为收到无效应答，3 为等待失败，4 为参数非实数。出厂写入成功后把文件里的 need 清零。手动回读另走 <code>read_calibration_button_Callback</code>，拆成 <code>CanRead</code> 并显示。原版的写入成功和“自动回读且逐项一致”是不同结论。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="782">W 782–897</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1616">G 1616–1619</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1861">G 1861–1899</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1954">G 1954</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2021">G 2021–2025</button></li>
+</ol>
+<div class="note warn"><b>手套为什么要额外核对</b>1229.2 散装版 <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1600">G 1600</button> 只按 <code>CanAll.node</code> 复制到 CA，而手指可能不在这个地址集中。下层若找不到成员值，会使用单位九参或时间 1 补齐。不能推断未勾选的手指一定保留旧值。需要对完整组做备份和读回比较。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1646">G 1646–1657</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1691">G 1691–1703</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1799">G 1799–1812</button></div>
+<p><code>pushbutton27_Callback</code> 的“清除”把选中项写成单位九参或时间 1。它会改变设备状态。<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2053">G 2053–2085</button></p>
+<h3>复现到 Qt 怎么证明一致</h3>
+<p>先固定同一份记录、相同节点 ID、相同批次与时间。依次对解码值和列号、入选行掩码、实际参与求解的 N×3、每轮矩阵和偏置、最终九参数与逐轴校正值，再对量化字节和回读值。只比较最终模长可能漏掉方向、转置和交叉项错误。用第二次独立采集来回答“校准是否真的改善”。</p>
+</section><section id="source" data-title="源码定位与复算练习"><div class="sectno">13　/　源码定位与复算练习</div>
+<h2>如何在 MATLAB 里找到每一步</h2>
+<p>点正文的 <b>G / W 行号</b>，就能复制 <code>opentoline</code> 命令。下表逐个匹配了三份源码的函数声明。行号按 2026 年 12 月 30 日文件计算。之后继续写注释时，用完整函数名定位更稳。</p>
+<ul>
+<li><b>G</b> 指 <code>VDCalibrationTools.m</code>，<b>W</b> 指 <code>VDWAP.m</code>。主讲根目录为 <code>D:\WorkSpace\出厂校准Full+mHand20261229.2\出厂校准Full+mHand20260717\</code>。省去外层目录的同名散装副本，两个主文件函数行号也相同。</li>
+<li><b>注释版</b> 为 <code>D:\WorkSpace\CalibrateFull+mHand20260717\</code>，另有 <code>Run_VDCalibrationTools.m</code> 和 <code>startup.m</code>。主回调、协议与主讲版有部分实际差异，例如写入遍历范围，不能只看行数。</li>
+<li><b>包内</b> 为主讲根目录的 <code>VDCalibrationTools.mlappinstall</code> 内嵌副本。主程序里有的行与散装版不同。表格后两列仍沿用同一文件代号。</li>
+</ul>
+<div class="toolbar"><input class="search" id="look" placeholder="查函数，例如 get_acc、Detect、GYR、write" aria-label="查函数"><span id="nFound" class="small"></span></div>
+<table class="idx"><thead><tr><th>函数声明</th><th>主讲版</th><th>注释版</th><th>包内</th></tr></thead><tbody id="mapBody"><tr><td>VDCalibrationTools_OpeningFcn</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="26">G 26</button></td><td>36</td><td>26</td></tr>
+<tr><td>COM_search_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="58">G 58</button></td><td>68</td><td>58</td></tr>
+<tr><td>COM_connect_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="84">G 84</button></td><td>94</td><td>84</td></tr>
+<tr><td>SetSuitType</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="82">W 82</button></td><td>82</td><td>82</td></tr>
+<tr><td>BindCOMMoudle</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1980">W 1980</button></td><td>1973</td><td>1973</td></tr>
+<tr><td>Connect</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="167">W 167</button></td><td>166</td><td>166</td></tr>
+<tr><td>VerReadpushbutton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3180">G 3180</button></td><td>3215</td><td>3178</td></tr>
+<tr><td>ReadVersionVDSuitFull</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1043">W 1043</button></td><td>1040</td><td>1040</td></tr>
+<tr><td>start_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="423">G 423</button></td><td>433</td><td>423</td></tr>
+<tr><td>SendDataBefore</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="450">W 450</button></td><td>448</td><td>448</td></tr>
+<tr><td>SendDataAfter</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="539">W 539</button></td><td>537</td><td>537</td></tr>
+<tr><td>SendQuaRawTime</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="493">W 493</button></td><td>491</td><td>491</td></tr>
+<tr><td>ReadDataBeforeAndAfter</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="925">W 925</button></td><td>922</td><td>922</td></tr>
+<tr><td>ReadDataQuatRawTims</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="936">W 936</button></td><td>933</td><td>933</td></tr>
+<tr><td>ReadDataBeforeAndAfterVDSuitFull</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1077">W 1077</button></td><td>1074</td><td>1074</td></tr>
+<tr><td>ReadDataQuatRawTimsVDSuitFull</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1216">W 1216</button></td><td>1213</td><td>1213</td></tr>
+<tr><td>DataDetectButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="4096">G 4096</button></td><td>4131</td><td>4094</td></tr>
+<tr><td>startDetectButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2379">G 2379</button></td><td>2414</td><td>2377</td></tr>
+<tr><td>cc_bad_mini</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2273">G 2273</button></td><td>2308</td><td>2271</td></tr>
+<tr><td>get_data_init_mini</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2255">G 2255</button></td><td>2290</td><td>2253</td></tr>
+<tr><td>StatusPropertyButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2590">G 2590</button></td><td>2625</td><td>2588</td></tr>
+<tr><td>DynamicPropertyButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2776">G 2776</button></td><td>2811</td><td>2774</td></tr>
+<tr><td>FirstCalibration_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1104">G 1104</button></td><td>1125</td><td>1104</td></tr>
+<tr><td>ACC_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1119">G 1119</button></td><td>1148</td><td>1119</td></tr>
+<tr><td>get_acc</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="833">G 833</button></td><td>848</td><td>833</td></tr>
+<tr><td>is_still_15</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="818">G 818</button></td><td>833</td><td>818</td></tr>
+<tr><td>is_still</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="825">G 825</button></td><td>840</td><td>825</td></tr>
+<tr><td>stop_data_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1189">G 1189</button></td><td>1226</td><td>1189</td></tr>
+<tr><td>MAG_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1167">G 1167</button></td><td>1204</td><td>1167</td></tr>
+<tr><td>get_mag</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1072">G 1072</button></td><td>1093</td><td>1072</td></tr>
+<tr><td>GYR_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1134">G 1134</button></td><td>1171</td><td>1134</td></tr>
+<tr><td>get_gyrWithSpeed</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="894">G 894</button></td><td>915</td><td>894</td></tr>
+<tr><td>get_gyrWithStill</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="983">G 983</button></td><td>1004</td><td>983</td></tr>
+<tr><td>MotorCollectionButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3836">G 3836</button></td><td>3871</td><td>3834</td></tr>
+<tr><td>get_gyrWithMotor</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1054">G 1054</button></td><td>1075</td><td>1054</td></tr>
+<tr><td>MotorStopButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3868">G 3868</button></td><td>3903</td><td>3866</td></tr>
+<tr><td>ReadMotorParamButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="4020">G 4020</button></td><td>4055</td><td>4018</td></tr>
+<tr><td>SaveDataButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3763">G 3763</button></td><td>3798</td><td>3761</td></tr>
+<tr><td>cal_err_pushbutton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3803">G 3803</button></td><td>3838</td><td>3801</td></tr>
+<tr><td>ACCRepairButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3418">G 3418</button></td><td>3453</td><td>3416</td></tr>
+<tr><td>GYRRepairButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="3272">G 3272</button></td><td>3307</td><td>3270</td></tr>
+<tr><td>MAGRepairButton_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2940">G 2940</button></td><td>2975</td><td>2938</td></tr>
+<tr><td>write_calibration_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1590">G 1590</button></td><td>1627</td><td>1590</td></tr>
+<tr><td>write_CanAll_mini</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1630">G 1630</button></td><td>1667</td><td>1630</td></tr>
+<tr><td>WriteCalibrationRawSingle</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="820">W 820</button></td><td>818</td><td>818</td></tr>
+<tr><td>WriteCalibrationRawAll</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="782">W 782</button></td><td>780</td><td>780</td></tr>
+<tr><td>WriteCalibrationTime</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="860">W 860</button></td><td>857</td><td>857</td></tr>
+<tr><td>read_calibration_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1861">G 1861</button></td><td>1900</td><td>1863</td></tr>
+<tr><td>ReadCalibrationRaw</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="695">W 695</button></td><td>693</td><td>693</td></tr>
+<tr><td>ReadCalibrationTime</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="741">W 741</button></td><td>739</td><td>739</td></tr>
+<tr><td>pushbutton27_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2053">G 2053</button></td><td>2088</td><td>2051</td></tr>
+<tr><td>end_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1581">G 1581</button></td><td>1618</td><td>1581</td></tr>
+<tr><td>cancel_data_button_Callback</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="2230">G 2230</button></td><td>2265</td><td>2228</td></tr>
+<tr><td>StopData</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="655">W 655</button></td><td>653</td><td>653</td></tr>
+<tr><td>ReadDataBeforeAndAftermHandPro</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1376">W 1376</button></td><td>1373</td><td>1373</td></tr>
+<tr><td>ReadDataQuatRawTimsmHandPro</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1467">W 1467</button></td><td>1464</td><td>1464</td></tr>
+<tr><td>ReadDataBeforeAndAfterX1</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1641">W 1641</button></td><td>1638</td><td>1638</td></tr>
+<tr><td>ReadDataQuatRawTimsX1</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1789">W 1789</button></td><td>1786</td><td>1786</td></tr></tbody></table>
+<h3>还要打开哪些独立文件</h3>
+<table><thead><tr><th>源文件</th><th>看这里</th></tr></thead><tbody>
+<tr><td>DetectorMultFace.m</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="FACE" data-line="23">FACE 23–34</button> 归一化、角度匹配；<button class="loc" title="查看 MATLAB 定位命令" data-key="FACE" data-line="55">FACE 55–104</button> 计数和状态。</td></tr>
+<tr><td>FindNode.m / getDataIndex.m</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="FIND" data-line="2">FIND 2–6</button> 找列表位置；<button class="loc" title="查看 MATLAB 定位命令" data-key="IDX" data-line="7">IDX 7–10</button> 按真实 ID 展开列号。</td></tr>
+<tr><td>GYRCalibrationFunction.m 和带 WithSpeed 的同名版本</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="28">GYR 28–42</button> 时间回归，<button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="44">GYR 44–105</button> 单档，<button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="106">GYR 106–174</button> 多档，<button class="loc" title="查看 MATLAB 定位命令" data-key="GYR" data-line="176">GYR 176–187</button> 静止。实测速度入口 <button class="loc" title="查看 MATLAB 定位命令" data-key="GS" data-line="14">GS 14</button>。</td></tr>
+<tr><td>getMotorSpeed.m / GYRCalibrationError.m</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="MOTOR" data-line="10">MOTOR 10–98</button> 角速度积分、展开和速度；<button class="loc" title="查看 MATLAB 定位命令" data-key="ERR" data-line="7">ERR 7–8</button> 首尾相对姿态。</td></tr>
+<tr><td>loadSaveAllData.m</td><td><button class="loc" title="查看 MATLAB 定位命令" data-key="LOAD" data-line="2">LOAD 2–14</button> 按块恢复矩阵。<code>getDate.m</code> 生成显示时间。</td></tr>
+<tr><td>FunctionBase</td><td>安装包内 <code>fsroot/FunctionBase/</code> 有 module（逐行模长）、GB（截尾均值）、AcosAngle（夹角）、Orthogonal（矩阵开方）、AttitudeAngle（四元数转欧拉角）、w_matrix（四元数乘法矩阵）、mat_T（转置）。本机另有 <code>D:\FunctionBase</code>，其中 AcosAngle 未做余弦上下限保护。确认当前路径后再对照。</td></tr>
+<tr><td>其余入口</td><td><code>plot_mini</code>、<code>plot_mHandPro</code> 画拓扑，<code>Data_Encrypt / Data_Decrypt</code> 处理通信载荷。<code>testData.m</code> 用重复构造的包比较两种拆包拼帧方法，是独立脚本。主窗口串口对象从 VDWAP 自己的 BindCOMMoudle 创建，不经过另一个同名风格的 VDCOMMoudle 类。</td></tr>
+</tbody></table>
+<p>若 MATLAB 正在某个工程目录下，用这些命令确认路径。<code>get_acc</code> 是主文件的局部函数，直接查独立文件可能找不到。可先打开主文件，再搜 <code>function get_acc(</code>。</p>
+<pre>which VDCalibrationTools -all
+which VDWAP -all
+which DetectorMultFace -all
+which Orthogonal -all
+which AcosAngle -all
+which GB -all
+which GYRCalibrationFunction -all</pre>
+<h3>其他机型哪里不同</h3>
+<p>机型决定节点表、握手、拆包和写入分组。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="82">W 82–147</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="925">W 925–944</button></p>
+<table><thead><tr><th>机型</th><th>最重要的区别</th></tr></thead><tbody>
+<tr><td>Full，内部 2</td><td>ID 0–26，普通 271 列，出厂 406 列。按位图映射。手掌 5、8 是手套组地址。</td></tr>
+<tr><td>mHandPro，内部 3</td><td>右手 [0,2…8]，左手 [1,9…15]。两只手分别握手。按 0x7B / 0x7D 分帧、地址和手内位图更新对应半边，另一半可保留上次值。普通返回底板，15 列分支还追加 keynum。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1376">W 1376</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1467">W 1467</button></td></tr>
+<tr><td>DreamsCapX1，内部 4</td><td>ID 0–30。身体和左右手分路，累计本轮已见节点，出现重复节点时输出前一轮，再开始下一轮。时间回绕身体用 /36，手套用 /100。返回矩阵不照搬 Full 的额外尾列。<button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1641">W 1641</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1744">W 1744–1765</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1789">W 1789</button> <button class="loc" title="查看 MATLAB 定位命令" data-key="W" data-line="1935">W 1935–1955</button></td></tr>
+<tr><td>内部 0 / Mini</td><td>类型 0 在 VDWAP 名为 VDSuit，0–16，接收走 X1 分支。类型 1、5 有遗留分支，不能根据分支存在就认定完整支持。</td></tr>
+</tbody></table>
+<h3>用已保存的样本练一次</h3>
+<p>打开同目录的 <code>vd_calibration_lesson.m</code>，运行即可。函数不打开设备。若本机有对应记录，会读取下列文件的 <code>acc_data</code> 和 <code>acc_num</code>；如果没有，则自动切换到合成 ACC。调用 <code>r=vd_calibration_lesson(false)</code> 也能主动练合成数据。方向示例、时钟、MAG 与静态检测示例均为教学数据。</p>
+<pre>S = load('D:/WorkSpace/VDCalibrationQt/local/acc-20261229-181558/selected.mat', ...
+         'acc_data','acc_num');
+size(S.acc_data)
+X = S.acc_data(:,4*15+(1:3));
+size(X)
+S.acc_num'
+sqrt(sum(X(1,:).^2,2))</pre>
+<p>期望依次看到 2264×406、2264×3、24 个 50 和约 9.69828。练习里在第 22、68、78、116 行标了 A 到 D 四个断点。A 看 node 到列号，B 看 N×9，C 看平移如何递推，D 区分斜率和截距。脚本用反斜杠和对称特征分解重写教学计算，原版是显式正规方程加 Orthogonal。练习从入选矩阵开始，未重跑硬件采集。</p>
+<div class="talk"><b>只够时间看 6 个断点时</b>按 <button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="591">G 591</button> 看参与节点，<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="856">G 856</button> 看初始噪声，<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="865">G 865</button> 看稳不稳，<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="871">G 871</button> 看方向，<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1335">G 1335</button> 看当前节点数据，<button class="loc" title="查看 MATLAB 定位命令" data-key="G" data-line="1392">G 1392</button> 看最后存了哪九个数。随时观察 <code>size(data_init)</code>、<code>Node_need</code>、<code>size(GetDataInit)</code>、<code>acc_num'</code>、<code>size(acc_data)</code>。</div>
+</section><section id="quiz" data-title="24 道 mentor 口头自测"><div class="sectno">14　/　24 道 mentor 口头自测</div>
+<h2>合上答案，试着说给同事听</h2>
+<p>每道先用 20 秒说明目的、输入、关键判断和输出。对方若追问，再点“回看原理”定位源码。下列为练习问题，依据实际代码整理。</p>
+<div class="toolbar"><button id="expandAll">展开答案</button><button id="collapseAll">收起答案</button><button id="randomQ">随机抽一题</button></div>
+<details><summary>01　已经连接成功了，为什么还要做设备检测？</summary><p>连接成功表示 Hub 回了握手，无法说明 27 颗 IMU 都在线。基础检测用多次读取确认节点，再读旧参数、看原始波形。静态和动态性能另用已校准数据。 <a href="#basic">回看原理</a></p></details>
+<details><summary>02　说一下从 COM 口到算法的一整条数据链。</summary><p>串口把字节放进输入缓冲，VDWAP 一批一批读，验帧头、长度、帧尾和累加和，还原载荷、换算物理尺度、按硬件 ID 放到固定列。主回调取在线和选择的交集，把有效批交给选样逻辑，最终每节点抽 N×3 求解。 <a href="#flow">回看原理</a></p></details>
+<details><summary>03　为什么 get_acc 的参数里找不到三轴数据？</summary><p>主循环把本批结果存在 global data_init，get_acc 也声明了同名全局量。Node_need 走函数参数，历史和选样矩阵用共享状态，DetectorMultFace 的状态通过返回值更新。 <a href="#data">回看原理</a></p></details>
+<details><summary>04　只勾 ID 1 和 4，4 号的 ACC、MAG 和参数在哪？</summary><p>Full 出厂流里 ACC 是 61–63，MAG 是 67–69，校准参数 cell 是第 5 个。10 列流里对应 41–43 和 47–49。不能按它是所选列表第二个来取。 <a href="#data">回看原理</a></p></details>
+<details><summary>05　原始检测为什么做三类聚类？</summary><p>代码想把常见的小变化和两侧跳变分开，实际用平方距离聚成三类。它只看中心跨度和最大类之外的大致占比，未规定第几类一定是故障。另有二阶差分独立检查。 <a href="#basic">回看原理</a></p></details>
+<details><summary>06　如果传感器完全卡住，程序一定能诊断出来吗？</summary><p>常数序列二阶差分为零，会命中零值计数条件。但还要考虑前面的聚类能否处理退化样本、数据是否被补齐。它是异常线索，不能仅凭一个标记断言硬件损坏。 <a href="#basic">回看原理</a></p></details>
+<details><summary>07　设备检测收 120 帧吗？静态性能的 20% 又怎么算？</summary><p>120 是成功读取次数，每次可有多行。静态 ACC 性能另用固定 50×6×0.2=60 作为次数界限，实际入选行数未必是 300。 <a href="#quality">回看原理</a></p></details>
+<details><summary>08　六面和二十四面有什么区别？</summary><p>静态性能用六面检查现有参数，ACC 二次修复用六面估残余平移。出厂 ACC 和动态 GYR 追踪 24 个方向，斜向数据有助于识别三项交叉耦合。 <a href="#select">回看原理</a></p></details>
+<details><summary>09　200 行、20 行、50 次分别在做什么？</summary><p>以 60 Hz 出厂 ACC 为例，起始至少 200 行估各列噪声，之后保留 20 行稳定性对照，50 是每个方向达到完成状态所需的判面次数。 <a href="#select">回看原理</a></p></details>
+<details><summary>10　如果一批有 5 行，只有第 3 行在抖呢？</summary><p>只要该行没达到比较通过数，整批不进入判面，不追加到 acc_data。但它仍进入后续的滚动历史，会短暂影响接下来的判断。 <a href="#select">回看原理</a></p></details>
+<details><summary>11　24×50 为什么可以得到 2,264 行？</summary><p>计数器只看到首节点的批末一行，保存时追加整批。第 24 面最后一次返回 3 不追加。现场这份样本有 1,200 次方向计数，实际保存来自 1,199 个批号的 2,264 行。 <a href="#select">回看原理</a></p></details>
+<details><summary>12　没有标准姿态，怎么知道应该校到哪里？</summary><p>不要求每个方向的 xyz 分量已知，只要求校正后的模长符合参考。ACC 用 9.8，GYR 用档位参考速度，MAG 先估半径。因此可以改形状和中心，但不能唯一确定整体安装旋转。 <a href="#fit">回看原理</a></p></details>
+<details><summary>13　最小二乘的输入和输出是什么？</summary><p>ACC 用每行三轴展开为 9 个二次、交叉和一次特征，组成 N×9，右侧为 N×1 的全 1。先求令代数残差平方和最小的系数，再恢复矩阵和平移。 <a href="#fit">回看原理</a></p></details>
+<details><summary>14　Orthogonal 在做正交旋转吗？</summary><p>它正交化特征向量，再对特征值开根，组合出对称平方根。因为模长平方约束给的是 RᵀR，实际改读数需要 R。纯旋转不会把椭球变成球。 <a href="#fit">回看原理</a></p></details>
+<details><summary>15　五轮的偏置能直接相加吗？</summary><p>不能。两轮后第一轮的偏置也经过第二轮矩阵，合成偏置是 R₂b₁+b₂。五轮逐轮复合，最后矩阵与平移一起缩放。 <a href="#fit">回看原理</a></p></details>
+<details><summary>16　MAG 的动态检测、出厂校准和修复各算什么？</summary><p>动态检测看平移前后模长差的标准差；出厂先估半径再五轮九参；修复只把球心平移补偿加到旧参数，检查的是校正后模长的标准差。 <a href="#mag">回看原理</a></p></details>
+<details><summary>17　只用 0 号节点测 MAG 为什么会漏掉问题？</summary><p>ID 0 乘 10 或 15 都是零，取到的 7–9 列完全一致。换到 ID 4，出厂筛选读 47–49，求解读 67–69，差异才出现。 <a href="#mag">回看原理</a></p></details>
+<details><summary>18　陀螺仪转动时怎么可能通过 is_still？</summary><p>函数主要在比较相邻窗口内各轴是否稳定。绕固定轴匀速转时，角速度向量可以稳定且非零。它判断稳定程度，没有直接要求角速度的模长等于零。 <a href="#gyr">回看原理</a></p></details>
+<details><summary>19　有 8000 档实测值，只选这一档会采用它吗？</summary><p>还要看同一电机的另外两档字段。在原回调里三档都存在才调用 WithSpeed，否则整组回退预设值。单档求解和速度表完整性是两个条件。 <a href="#gyr">回看原理</a></p></details>
+<details><summary>20　为什么既要两列时间又要分段归零？</summary><p>主机提供走速参考，设备给出采样时刻。分段去掉各自起点可避免把中间操作时间混入同一条回归线。拟合含截距，最终取斜率修正设备时间。 <a href="#gyr">回看原理</a></p></details>
+<details><summary>21　为什么电机测速不能只比较开头和结尾的四元数？</summary><p>转十圈可能和没转一样首尾重合。测速需要中间过程，原版对每步角速度积分并展开欧拉角。还要注意 3600° 常数只与十圈相符。 <a href="#motor">回看原理</a></p></details>
+<details><summary>22　为什么手指有独立参数，却不能简单按手指逐个地址下发？</summary><p>Full 对参数分组读写。手指有各自的测量列和九参数，但要通过手掌地址 5 或 8 按固定顺序发送整组。漏掉组员时原版可能填默认值。 <a href="#write">回看原理</a></p></details>
+<details><summary>23　已有参数的设备还能用于复现出厂算法吗？</summary><p>可以比较同一份出厂流在两个实现里的选样和计算，也可用校准后流做性能检查。要区分设备已有参数、当前取的是哪种流、电脑新算的结果。无需为了离线复算而清空设备。 <a href="#write">回看原理</a></p></details>
+<details><summary>24　如何向 mentor 证明 Qt 迁移正确？</summary><p>我会先固定一份原始记录及批次，逐级比较解码、掩码、三轴输入、中间迭代、九参数和校正值。通信再单独比量化和读回。最后换一份数据验证物理效果，避免两套代码共同复现了同一个问题。 <a href="#write">回看原理</a></p></details>
+<h3>最后练习一次完整陈述</h3>
+<div class="talk">我跟的是 Full 的出厂 ACC 这条线。先从串口得到每节点 15 列的一批数据，按硬件编号定位。开头静置估每轴噪声，后面用 ACC 和 GYR 的历史窗口筛掉还在动的批次。每批用首节点末行认方向，收齐后逐节点取三轴，利用静止时重力模长固定这个条件，把偏心椭球校成球。最后每颗留下三个偏置、三个比例和三个交叉项。电脑存盘、设备写入、回读和独立复测是能分别核对的几个步骤。</div>
+<p class="foot">资料依据为本机 1229.2 主程序、VDWAP、同目录算法文件、安装包内 FunctionBase，以及项目 local 下标明时间的离线记录与对照结果。讲义只说明本版的上位机逻辑，阈值按程序原样记录，不代表产品验收标准。</p>
+</section></main></div><a href="#top" class="mobile">目录 ↑</a>
+<dialog id="where"><h3 id="whichFile"></h3><p class="small">将下面一行复制到 MATLAB 命令窗口即可定位。命令只打开编辑器。目录移动后请改路径，或用表中的函数名搜索。</p><pre id="cmd"></pre><div class="toolbar"><button id="copy">复制命令</button><button id="close">关闭</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id);
+const root='D:/WorkSpace/出厂校准Full+mHand20261229.2/出厂校准Full+mHand20260717/';
+const files={G:'VDCalibrationTools',W:'VDWAP',IDX:'getDataIndex',FIND:'FindNode',FACE:'DetectorMultFace',GYR:'GYRCalibrationFunction',GS:'GYRCalibrationFunctionWithSpeed',MOTOR:'getMotorSpeed',ERR:'GYRCalibrationError',LOAD:'loadSaveAllData'};
+document.addEventListener('click',e=>{const b=e.target.closest('.loc');if(!b)return;const file=files[b.dataset.key]+'.m';$('whichFile').textContent=file+'　·　第 '+b.dataset.line+' 行';$('cmd').textContent="opentoline('"+root+file+"',"+b.dataset.line+")";$('copy').textContent='复制命令';$('where').showModal()});
+$('close').onclick=()=>$('where').close();
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('cmd').textContent);$('copy').textContent='已复制'}catch{const r=document.createRange();r.selectNodeContents($('cmd'));const s=window.getSelection();s.removeAllRanges();s.addRange(r);$('copy').textContent='已选中，请按 Ctrl+C'}};
+const sects=[...document.querySelectorAll('main section')],navlinks=[...document.querySelectorAll('nav a')];
+function showHere(){let i=0;sects.forEach((s,j)=>{if(s.getBoundingClientRect().top<110)i=j});navlinks.forEach((e,j)=>e.classList.toggle('active',i===j))}
+document.addEventListener('scroll',showHere,{passive:true});showHere();
+function indexDemo(){let n=+$('idx').value,w=+$('stride').value,k=n*w;$('idNum').textContent=n;let cells=[['ACC',1,3],['GYR',4,6],['MAG',7,9],...(w===15?[['主机秒',10,10],['设备秒',11,11],['四元数',12,15]]:[['附加字',10,10]])];$('cells').innerHTML=cells.map(([name,a,b])=>'<span>'+name+'<b>'+(k+a)+(a===b?'':'–'+(k+b))+'</b></span>').join('');$('colFormula').textContent=n+' × '+w+' + (1:3) = '+(k+1)+':'+(k+3)+'     参数放在 A_can{'+(n+1)+'}';$('colHint').textContent='Full 整行 '+(w*27+1)+' 列。'+(w===15?'若在这份数据上把 MAG 步长误用成 10，会读第 '+(n*10+7)+'–'+(n*10+9)+' 列。'+(n?'请和上方真正的 MAG 比较。':'ID 0 两种步长恰好一致。'):'普通流没有设备时间或四元数。')}
+$('idx').oninput=indexDemo;$('stride').onchange=indexDemo;indexDemo();
+function stable(){let a=+$('ac').value,g=+$('gy').value;$('acv').textContent=a;$('gyv').textContent=g;$('stResult').textContent=(a>=107&&g>=107?'这一行通过。还要看批内其他行。':'这一行未通过，整批不收。')+' 两组各自至少 107 / 120。'}
+$('ac').oninput=stable;$('gy').oninput=stable;stable();
+function face(){let n=+$('complete').value,k=+$('times').value,s=k===50?0:k<49?1:n===23?3:2;$('compNum').textContent=n;$('timeNum').textContent=k;$('faceOut').textContent='状态 '+s+'　'+['已满，跳过。','计数加 1，追加 3 行。','本面刚满，追加 3 行。','全部完成，追加 0 行，进入 ACC 求解。'][s]}
+$('complete').oninput=face;$('times').oninput=face;face();
+function drawEllipse(){let a=$('move').checked,b=$('stretch').checked,l='',r='';for(let i=0;i<36;i++){let t=i*Math.PI/18,x=71*Math.cos(t),y=71*Math.sin(t),u=1.23*x+.19*y+22,v=.19*x+.72*y-13;l+='<circle cx="'+(154+u)+'" cy="'+(124-v)+'" r="3.25"/>';if(a){u-=22;v+=13}if(b){let det=1.23*.72-.19*.19;[u,v]=[(.72*u-.19*v)/det,(1.23*v-.19*u)/det]}r+='<circle cx="'+(464+u)+'" cy="'+(124-v)+'" r="3.25"/>'}$('ptsL').innerHTML=l;$('ptsR').innerHTML=r;$('ellipseHint').textContent=(a?'中心已经对齐。':'中心仍有偏移。')+(b?'形状接近圆。':'不同方向的增益仍不一致。')}
+$('move').onchange=drawEllipse;$('stretch').onchange=drawEllipse;drawEllipse();
+function filterMap(){let q=$('look').value.toLowerCase().trim(),n=0;for(const r of $('mapBody').rows){r.hidden=!r.textContent.toLowerCase().includes(q);if(!r.hidden)n++}$('nFound').textContent='显示 '+n+' 个函数'}$('look').oninput=filterMap;filterMap();
+let docOpen=[];window.addEventListener('beforeprint',()=>{docOpen=[...document.querySelectorAll('details:not([open])')];docOpen.forEach(d=>d.open=true)});window.addEventListener('afterprint',()=>{docOpen.forEach(d=>d.open=false)});
+const qs=[...document.querySelectorAll('#quiz details')];$('expandAll').onclick=()=>qs.forEach(q=>q.open=true);$('collapseAll').onclick=()=>qs.forEach(q=>q.open=false);$('randomQ').onclick=()=>{const q=qs[Math.floor(Math.random()*qs.length)];q.open=false;q.querySelector('summary').focus();q.scrollIntoView({block:'center'});};
+</script></body></html>

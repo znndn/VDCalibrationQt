@@ -22,6 +22,9 @@ struct Fit {
     double radius = 0, rate = 1;
     Matrix input, corrected, iterations;
     Eigen::VectorXd targets;
+    // 原 GYR 回调在静止零偏修正之前报告动态模长偏差。
+    double originalDeviation = 0, fittedDeviation = 0;
+    Vec staticAdjustment = Vec::Zero();
     Nine params() const;
     double rmse(bool after) const;
     double normStd() const;
@@ -50,10 +53,12 @@ struct Analysis {
     QMap<int, Matrix> extra;
     QMap<int, Matrix> metrics;
     QMap<int, QString> rejected;
+    QMap<int, qsizetype> lowSpeedRows;
+    void checkDynamicSpeed(int id, const Matrix& data);
     Matrix motorInput;
     bool motorSpeedEligible = false;
     bool complete(const Session& s) const {
-        return rejected.isEmpty() && replayComplete(s, selection);
+        return rejected.isEmpty() && lowSpeedRows.isEmpty() && replayComplete(s, selection);
     }
 };
 Analysis analyze(const Session& s);

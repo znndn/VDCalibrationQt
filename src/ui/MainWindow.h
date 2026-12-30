@@ -25,7 +25,7 @@ public:
     void setPrivilegeLevel(vd::PrivilegeLevel level);
     void setCalibrationCanvasVisible(bool visible);
 
-private:
+     private:
     friend class Workbench;
     Workbench* bench=nullptr;
     void setupPreviewMenu();

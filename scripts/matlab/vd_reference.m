@@ -95,6 +95,13 @@ for file=dir(fullfile(p,'*.trace.csv'))'
             mask=original_select(p,name,meta,trace);
         end
         export_matrix(name,'mask',mask)
+        if ismember(name,{'gyr8000','gyr24000','gyr36000'}) && isfile(fullfile(p,[name '.counts.csv']))
+            global gyr_num
+            export_matrix(name,'counts',gyr_num(:))
+            fprintf('Selection only, faces=%d selected=%d\n',nnz(gyr_num>=50),nnz(mask))
+            assert(numel(dir(fullfile(p,'*.trace.csv')))==1 && isempty(dir(fullfile(p,'*.input.csv'))))
+            return
+        end
         % Reconstruct the solver inputs from the trace and original callback
         % decisions. The C++ .input.csv files are comparison targets only.
         fitRows=logical(mask);
@@ -166,6 +173,7 @@ if isfile(fullfile(p,'chunks.mat'))
     sample_parameters
 end
 cases=dir(fullfile(p,'*.input.csv'));
+cachedTask='';
 assert(~isempty(cases)||~isempty(dir(fullfile('results','*.result.csv')))||...
     ~isempty(dir(fullfile('results','*.grade.csv'))),'No input matrices')
 for i=1:numel(cases)
@@ -244,9 +252,13 @@ for i=1:numel(cases)
     elseif startsWith(name,'gyr') || startsWith(name,'static')
         speed=strsplit(name,'_');
         seg=find(strcmp(speed{1},{'gyr8000','gyr24000','gyr36000','static'}));
-        meta=readmatrix(fullfile(p,[speed{1} '.meta.csv']));
-        trace=readmatrix(fullfile(p,[speed{1} '.trace.csv']));
-        mask=logical(readmatrix(fullfile('results',[speed{1} '.mask.csv'])));
+        if ~strcmp(cachedTask,speed{1})
+            cachedTask=speed{1};
+            cachedMeta=readmatrix(fullfile(p,[cachedTask '.meta.csv']));
+            cachedTrace=readmatrix(fullfile(p,[cachedTask '.trace.csv']));
+            cachedMask=logical(readmatrix(fullfile('results',[cachedTask '.mask.csv'])));
+        end
+        meta=cachedMeta;trace=cachedTrace;mask=cachedMask;
         c=3+(find(meta(3:end)==str2double(speed{2}))-1)*meta(2);
         time=trace(mask,c+(10:11));time=time-time(1,:);
         args=cell(1,4);args{seg}=D;

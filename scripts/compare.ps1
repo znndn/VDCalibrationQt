@@ -1,6 +1,6 @@
 param([string]$Source="$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717",
       [string]$Recording,[string]$Matlab='matlab.exe',[string]$Tool,[string]$Task,
-      [switch]$MagStride)
+      [switch]$MagStride,[switch]$GyrSelection,[int[]]$WindowSeconds)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(!$Tool){$Tool=Join-Path $root 'build\release\bin\vdtool.exe'}
@@ -8,7 +8,17 @@ $qt=if($env:VD_QT_ROOT){$env:VD_QT_ROOT}else{'C:\Qt\6.9.3\msvc2022_64'}
 $env:PATH="$qt\bin;$env:PATH"
 $dir=Join-Path $root ('local\compare-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $diagnosticOnly=$false
-if($MagStride){
+if($WindowSeconds -and (!$GyrSelection -or $WindowSeconds.Count -ne 2)){
+    throw 'WindowSeconds only supports -GyrSelection with a start,end pair in seconds'
+}
+if($GyrSelection){
+    if($MagStride -or !$Recording -or $Task -notin 'gyr8000','gyr24000','gyr36000'){
+        throw 'Specify -GyrSelection -Recording FILE -Task gyr8000|gyr24000|gyr36000'
+    }
+    & $Tool gyr-selection $Recording "$dir\cpp" $Task @WindowSeconds
+    $diagnosticOnly=$LASTEXITCODE -eq 2
+    if($LASTEXITCODE -notin @(0,2)){throw 'GYR selection failed'}
+}elseif($MagStride){
     if(!$Recording -or $Task){throw 'Use -MagStride with a factory QuaRawTime MAG recording only'}
     & $Tool mag-stride $Recording "$dir\cpp"
     $diagnosticOnly=$LASTEXITCODE -eq 2

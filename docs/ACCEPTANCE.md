@@ -13,6 +13,13 @@ Full 60 Hz、协议 v3、27 节点。两次 Qt 只读采集，校准前 / 校准
 |电机 01，节点 1，24000 档，10 圈，9385 行|4/4|8.99e-12°，误差角|
 |同一电机记录的姿态误差|2/2|1.42e-14°，第 3 分量|
 |校准后 10 列 MAG 修复，节点 1、4，2066 行，473 行入选|9/9|1.11e-16，两种选样掩码一致|
+|全体 27 节点基础检测，120 行|55/55|掩码、等级与硬件差分计数完全相同|
+|六面记录的静态检测，2319 行选 299 行|55/55|2.93e-14 AD，节点 25 截尾均值 Z|
+|同一六面记录的 ACC 修复|109/109|8.88e-16 m/s²，节点 10 第 51 行 Y|
+|同一六面记录的 GYR 修复，入选 300 行|82/82|4.34e-18 rad/s，节点 7 偏置 X|
+|校准后 MAG 运动记录改作动态检测，节点 1、4，入选 156 行|5/5|7.50e-14 G，节点 1 估计偏置 Z|
+
+六面记录来自 12 月 30 日手动只读采集。最后一面第 50 批只触发完成，前 5 面各 50 行，最后 49 行。静态检测及基础检测的原始数据均未报异常。两个录制队列峰值均为 1 批。两次重解码均无帧差。动态检测借用了盒子转动记录，ID 1、4 的磁场模长差标准差分别为 0.0378152 和 0.0205504 G，均超过原有 0.02 G 门限。未按穿戴流程单独复测，不能据此认定硬件损坏。
 
 电机速度约 0.5190214003 rad/s，比例 0.998176294，误差 8.942254°。8000 档中途停止，未纳入速度库。原公式中 3600 固定，非十圈不可用于写入速度库。ACC 独立姿势的结果与限制见 [现场首日记录](HANDOFF.md)。
 
@@ -40,6 +47,12 @@ Full 60 Hz、协议 v3、27 节点。两次 Qt 只读采集，校准前 / 校准
 .\scripts\compare.ps1 -Recording local/motor-20261229-180544/qua.vdr
 .\scripts\compare.ps1 -Recording local/motor-20261229-180544/qua.vdr -Task angle
 .\scripts\compare.ps1 -Recording local/mag-20261230-1005/after.vdr
+.\scripts\compare.ps1 -Recording local/mag-20261230-1005/after.vdr -Task detectDynamic
+$dir='local/six-20261230-150848-926'
+.\scripts\compare.ps1 -Recording "$dir/before.vdr"
+foreach($task in 'detectStatic','repairAcc','repairGyr') {
+    .\scripts\compare.ps1 -Recording "$dir/after.vdr" -Task $task
+}
 foreach ($id in '1003','1005','100919-511') {
     .\scripts\compare.ps1 -Recording "local/mag-20261230-$id/qua.vdr" -MagStride
 }

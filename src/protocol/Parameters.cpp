@@ -144,6 +144,7 @@ ValuesById Group::decode(const Bytes& raw, const Bytes& time) const {
 }
 ValuesById merge(const ValuesById& base, const Analysis& a, const QString& task, bool adjustTime) {
     require(a.rejected.isEmpty(), "存在无效节点，不允许合并部分结果");
+    require(a.lowSpeedRows.isEmpty(),"动态 GYR 选入低速数据，仅供诊断，不能合并参数");
     ValuesById values;
     int index = task.contains("acc", Qt::CaseInsensitive)   ? 0
                 : task.contains("mag", Qt::CaseInsensitive) ? 2

@@ -5,6 +5,8 @@ param(
     [switch]$Reconfigure,
     [switch]$SmokeTest,
     [switch]$OfflineOnly,
+    [ValidatePattern('^[A-Za-z0-9_-]+$')]
+    [string]$BuildSuffix,
     [switch]$Deploy
 )
 
@@ -13,6 +15,7 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $preset = $Config.ToLowerInvariant()
 $outputName = if ($OfflineOnly) { "offline-$preset" } else { $preset }
+if ($BuildSuffix) { $outputName += "-$BuildSuffix" }
 $buildDir = Join-Path $projectRoot "build\$outputName"
 $vcvars = if ($env:VD_VCVARS) { $env:VD_VCVARS } else { "C:\BuildTools\VS2022\VC\Auxiliary\Build\vcvars64.bat" }
 $qtRoot = if ($env:VD_QT_ROOT) { $env:VD_QT_ROOT } else { "C:\Qt\6.9.3\msvc2022_64" }

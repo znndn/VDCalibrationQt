@@ -319,6 +319,8 @@ Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, boo
             if (auto s = sources[j]) {
                 auto& x = data.segments[j];
                 x = samples(*s, selections[j], id, 3);
+                if (j < 3)
+                    a.checkDynamicSpeed(id, x);
                 x.conservativeResize(x.rows(), 5);
                 x.rightCols(2) = samples(*s, selections[j], id, 9, 2);
             }

@@ -57,7 +57,7 @@ $run = Join-Path $PWD ('local\demo-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
 & "$bin\VDCalibrationQt.exe"
 ~~~
 
-在界面打开 mag.vdr 或 repairMag.vdr，点击曲线右上角的“校准界面”看末尾对照。命令行 mag-stride 也可读取相应模式的 view 记录，目录必须尚不存在。masks.csv 的批号、行号从 1 开始，节点文件在两份掩码并集上列出模长残差及三轴校正值之差。求解失败会注明原因。命令行非零退出时应查阅诊断信息，即使留下了部分报告。回放成功只表明复算完成，不能据此判定参数可写。
+在界面打开 mag.vdr 或 repairMag.vdr，查看状态文字末尾的选样对照。点击“状态界面”可主动调出已有曲线。命令行 mag-stride 也可读取相应模式的 view 记录，目录必须尚不存在。masks.csv 的批号、行号从 1 开始，节点文件在两份掩码并集上列出模长残差及三轴校正值之差。求解失败会注明原因。命令行非零退出时应查阅诊断信息，即使留下了部分报告。回放成功只表明复算完成，不能据此判定参数可写。
 
 `combine` 读取一个到四个不重复的 GYR 段，按 8000、24000、36000、静止顺序重建联合记录和报告。输出目录须尚不存在。加 `--time` 时每段入选时间先独立归零，再合并拟合。可用 `--motor 文件.mat 电机编号` 读取本地三档参数。缺档、圈数存疑或没有指定时整组使用默认值。混用机型、节点、采样率、不同设备标识、合成和非合成记录都会被拒绝。没有设备标识的旧记录只能在其他元数据上核对一致性。
 
@@ -71,9 +71,17 @@ $run = Join-Path $PWD ('local\demo-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
 
 `export-params` 按输入顺序把完整求解结果更新到新文件。`--base` 可继承同一设备的旧 MAT，GUI 也可选“追加本次参数到已有 MAT 副本…”。保留未选节点、未更新项和旧电机表。CanAll.node 和 need 反映最后一次操作，出厂 MAG 只存分析值并清空待写标志。修复增量、磁场布局诊断和未完成求解不生成出厂参数文件。带 VDQtOrigin 的参数将检查机型、设备和合成标记，旧文件无法验证缺失的来源信息。旧 MATLAB 的 `CanAll.need` 会被用于选择写入项目，合成文件只用于离线试验，不能作为生产参数。
 
+## 现场操作
+
+常规版首次使用前，在运行工具的 Windows 账号下执行 `.\scripts\provision.ps1`，默认读取下载目录中的已授权 1229.2 工程。协议配置受当前账号保护。仅给需要在现场重新部署的同事提供脚本，不能复制配置或密码。退出原工具的串口连接后，核对机型、控制器电源和配对状态。搜索并选中已确认的端口。按界面确认后连接，基础检测时保持静置。选择主体或手掌节点，读取参数并保留自动验证过的备份。
+
+选出厂校准或检测任务后，默认在状态区显示原版文字。操作日志最新一条在最上方，接收统计在底部。ACC 按提示保持静止，等待当前点附近数据完成后再换面。动态 GYR 先静止采满 200 行，再由现场操作员按规程启停电机，匀速段内保持相对朝向稳定。“请静止”是窗口稳定性判断。程序不控制电机。原版按角速度方向分簇，物理摆放次数与完成计数可能不同。低速混入时仅允许诊断。测试工具 scripts/capture-full.ps1 需要人工指定已确认的 Full 端口和任务 MagPair、MagOnly、SixFaces 或 Gyr24000，不能当作自动测试。
+
+写入、恢复和 Reset 必须有本次确认过的目标和可用的匹配备份。先核对预览中每一组的新旧量化值，再单独确认本次操作。错误后立即停止并核查备份、应答、读回和复测。回放、预览、未授权用户不能实写。手动备份与记录在用户文档的 VDCalibrationQt 子目录，现场脚本在 local 创建单独目录。
+
 ## 隔离 MATLAB 对照
 
-需 MATLAB（本轮 R2025b），姿态用例依赖 quatmultiply、quatinv，基础检测用 kmeans。把新版原工程解压到仓库外或被忽略的 local 目录，Source 指向含 VDCalibrationTools.m、.fig、.mlappinstall 的工程根目录。不要运行原 GUI 或导入设备配置。
+需 MATLAB（居家 R2025b，现场 R2020a），姿态用例依赖 quatmultiply、quatinv，基础检测用 kmeans。把新版原工程解压到仓库外或被忽略的 local 目录，Source 指向含 VDCalibrationTools.m、.fig、.mlappinstall 的工程根目录。数值对照不启动原 GUI，不访问设备。
 
 ~~~powershell
 $source = (Resolve-Path '.\local\original\出厂校准Full+mHand20260717').Path
@@ -92,6 +100,13 @@ ctest --test-dir build/offline-release --output-on-failure --no-tests=error
 .\scripts\package-offline.ps1
 ~~~
 
-脚本按依赖拷贝 x64 Release 运行库，默认从 VD_VCVARS 对应安装目录寻找工具，也可显式提供 -CrtDir 和 -Dumpbin。解压到新目录，缩减 PATH，测试 Windows 与 offscreen 平台、三份回放、命令行和 GUI 的报告一致性。验包成功才输出 dist 下的 ZIP 和 SHA-256。不要打包整个构建目录。
+需要现场版时，先常规 Release 构建并部署，运行下列命令。两版均不会内置配置和真实数据。
+
+~~~powershell
+.\scripts\build.ps1 -Config Release -SmokeTest -Deploy
+.\scripts\package.ps1 -Field
+~~~
+
+脚本按依赖拷贝 x64 Release 运行库，默认从 VD_VCVARS 对应安装目录寻找工具，也可显式提供 -CrtDir 和 -Dumpbin。Eigen 另装时提供 -Eigen 指向含许可文件的源码目录。Qt 6.9.3 的许可文本初次打包下载后按哈希验证，可预先放在 build/deps/qt-licenses。解压到新目录，缩减 PATH，测试 Windows 与 offscreen 平台、11 份 GUI 回放、命令行和 GUI 的报告一致性及 MAT 导入导出。验包通过后在 dist 下保留独立目录、ZIP 和 SHA-256。不要打包整个构建目录。
 
 现场数据、日志、凭据、配置、MATLAB 原工程及构建产物均留在本地。提交前检查 git status 与暂存内容。

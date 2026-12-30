@@ -9,6 +9,7 @@
 #include <QMenu>
 #include <QPalette>
 #include <QStyleHints>
+#include <QTextBlock>
 
 #include "ui_MainWindow.h"
 
@@ -236,7 +237,20 @@ void MainWindow::setCalibrationCanvasVisible(bool visible) {
 
 void MainWindow::appendTipLog(const QString& message) {
     const QString ts = QDateTime::currentDateTime().toString(QStringLiteral("yyyy/MM/dd HH:mm:ss"));
-    ui->tipEdit->appendPlainText(QStringLiteral("%1 %2").arg(ts, message));
+    // GUIDE tip_edit 每次把最新的操作放在最上方。Qt 的 maximumBlockCount 会删掉最上行。
+    auto* doc = ui->tipEdit->document();
+    QTextCursor cursor(doc);
+    const bool empty = doc->isEmpty();
+    cursor.insertText(ts + " " + message);
+    if (!empty)
+        cursor.insertBlock();
+    if (doc->blockCount() > 1000) {
+        cursor.setPosition(doc->findBlockByNumber(999).position());
+        cursor.movePosition(QTextCursor::EndOfBlock);
+        cursor.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
+        cursor.removeSelectedText();
+    }
+    ui->tipEdit->moveCursor(QTextCursor::Start);
 }
 
 void MainWindow::handleAction(const QString& actionName) {

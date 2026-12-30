@@ -86,23 +86,42 @@ bool Selector::takeFace(const Row& r) {
     if (label == centers.size()) {
         centers.push_back(v);
         out.counts.push_back(0);
+        if (dynamic)
+            out.directions.push_back({v, 0, norm, norm, 0});
     }
     out.active = int(label) + 1;
+    const auto& center = centers[label];
+    auto point = QString("点【%1,%2,%3】附近")
+                     .arg(center[0], 0, 'g', 5)
+                     .arg(center[1], 0, 'g', 5)
+                     .arg(center[2], 0, 'g', 5);
     int& count = out.counts[label];
     if (count >= 50) {
-        out.message = "该面已完成，请换面";
+        out.message = point + "数据已收集完成,完成面数:" + QString::number(out.faces);
         return false;
     }
     ++count;
-    out.message = QString("第 %1 面 %2/50，请保持稳定").arg(out.active).arg(count);
-    if (count == 50) {
-        ++out.faces;
-        out.message = "单面完成，请换面";
+    if (dynamic) {
+        // 与 DetectorMultFace 同样只看首节点批末行，含最终只计数不入选的完成批。
+        auto& speed = out.directions[label];
+        speed.minimum = std::min(speed.minimum, norm);
+        speed.maximum = std::max(speed.maximum, norm);
+        speed.sum += norm;
+        speed.low += norm <= gyroSpeedReference;
+        speed.last=lastTime;
+        if (count==50)
+            speed.completion=out.faces+1;
     }
+    if (count < 50)
+        out.message = "已收集" + point + QString::number(count * 2) + "%静止数据";
+    else
+        ++out.faces;
     // 第 24 面最后一批返回状态 3，原回调在追加数据前直接求解。
     if (out.faces >= out.goal) {
         out.done = true;
-        out.message = "多面采集完成";
+        out.message = meta.task == "repairAcc"      ? "静态修复数据收集完成!"
+                      : meta.task == "detectStatic" ? "数据收集完成!"
+                                                    : "24面数据收集完成!";
         return false;
     }
     return true;
@@ -191,8 +210,10 @@ void Selector::consume(const Batch& b) {
     if (meta.task == "basic" || meta.task == "view") {
         std::fill(out.mask.end() - n, out.mask.end(), 1);
         out.accepted += n;
-        if (meta.task == "basic")
+        if (meta.task == "basic") {
             out.done = ++elapsed >= 120;
+            out.message = "设备检测中...";
+        }
         return;
     }
     for (auto it = begin; it != end; ++it)
@@ -211,11 +232,12 @@ void Selector::consume(const Batch& b) {
         if (++elapsed > window && std::all_of(begin, end, [this](auto& r) { return still(r); }))
             accept = takeFace(b.rows.back());
         else
-            out.message = "请静置，等待单面完成";
+            out.message = "请静止";
         history.insert(history.end(), begin, end);
     } else if (meta.task == "detectDynamic") {
         out.done = b.t >= 15;
-        out.message = b.t <= 5 ? "准备旋转" : "请平稳旋转 2 至 3 圈";
+        out.message = b.t <= 5 ? QString("开始倒计时:%1s").arg(qRound(5 - b.t))
+                               : QString("还剩%1秒").arg(std::max(0, qRound(15 - b.t)));
         if (b.t > 5) {
             elapsed += n;
             history.insert(history.end(), begin, end);
@@ -245,19 +267,29 @@ void Selector::consume(const Batch& b) {
                 for (auto& a : sigma)
                     for (double& v : a)
                         v = std::sqrt(v / (out.initialized - 1)) * (dynamic ? 1.5 : 1);
-            out.message = QString("初始静止 %1/%2").arg(out.initialized).arg(initial);
+            out.message =
+                QString("已收集%1%静止数据").arg(qRound(out.initialized * 100.0 / initial));
         } else if ((elapsed += n) >= window) {
             bool stable = std::all_of(begin, end, [this](auto& r) { return still(r); });
             if (!stable)
-                out.message = "检测到运动，请保持稳定";
+                out.message = stationary ? "检测到抖动，请保持静止!" : "请静止";
             else if (stationary) {
                 accept = true;
                 out.done = out.accepted + n >= (repair ? 300 : 1000);
-                out.message = out.done ? "静止采集完成" : "保持静止";
+                out.message = out.done ? "静止数据收集完成!"
+                                       : QString("采集%1帧静止数据").arg(out.accepted + n);
             } else
                 accept = takeFace(b.rows.back());
         }
         history.insert(history.end(), begin, end);
+    } else if (meta.task == "motor") {
+        double sum = 0;
+        for (const auto& row : b.rows) {
+            const auto& v = row.samples.front();
+            sum += std::hypot(v[3], v[4], v[5]);
+        }
+        out.message = QString("采集电机数据中，当前转速 %1").arg(sum / n, 0, 'g', 5);
+        accept = true;
     } else
         accept = true;
     while (int(history.size()) > window)

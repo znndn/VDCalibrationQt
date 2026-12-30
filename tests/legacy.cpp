@@ -104,6 +104,17 @@ int main() {
                     parsed.values[1].raw[0] == p.values[1].raw[0] && parsed.values[1].time != 1. &&
                     importParams(values).need == 1,
                 "keep old ACC, add GYR/time, original unmodified");
+        auto dynamic = example("gyr24000");
+        dynamic.options["time"] = true;
+        auto fit = analyze(dynamic);
+        require(fit.lowSpeedRows.empty() && importParams(exportParams(dynamic, fit)).need == 10,
+                "regular GYR flags");
+        Matrix speedsTest(3, 3);
+        speedsTest << .03, 0, 0, 0, .031, 0, 0, 0, .005;
+        fit.checkDynamicSpeed(1, speedsTest);
+        require(fit.lowSpeedRows.value(1) == 2 && !fit.complete(dynamic),"low speed diagnosis");
+        reject([&] {exportParams(dynamic,fit);},"low speed parameters exported");
+        reject([&] {merge({},fit,dynamic.task,true);},"low speed parameters merged");
         auto magnet = example("mag");
         auto review = exportParams(magnet, analyze(magnet), gyro);
         writeMat(d.filePath("review.mat"), review);

@@ -171,13 +171,17 @@ Fit gyro(const GyroData& d) {
     }
     if (d.time)
         f.rate = timeScale(time);
-    if (dynamic)
+    if (dynamic) {
         ellipsoid(f, true, dynamic > 1);
+        f.originalDeviation = (f.input.rowwise().norm() - f.targets).cwiseAbs().mean();
+        f.fittedDeviation = (f.corrected.rowwise().norm() - f.targets).cwiseAbs().mean();
+    }
     auto& stat = d.segments[3];
     require(dynamic || stat.rows(), "未选择有效的角速度段");
     if (stat.rows()) {
         Matrix x = (stat.leftCols(3) * f.w).rowwise() + f.bias.transpose();
-        f.bias -= x.colwise().mean().transpose();
+        f.staticAdjustment = -x.colwise().mean().transpose();
+        f.bias += f.staticAdjustment;
         if (!dynamic) {
             f.input = stat.leftCols(3);
             f.targets = Eigen::VectorXd::Zero(stat.rows());
@@ -185,6 +189,13 @@ Fit gyro(const GyroData& d) {
         f.corrected = (f.input * f.w).rowwise() + f.bias.transpose();
     }
     return f;
+}
+void Analysis::checkDynamicSpeed(int id, const Matrix& data) {
+    // 原 get_gyrWithSpeed 只判断窗口稳定，停机零偏也可能被归为一个方向。
+    // 仅复用 MotorStopButton 统计速度的界限作提示，不改变掩码、偏置或拟合输入。
+    const auto low = (data.leftCols(3).rowwise().norm().array() <= gyroSpeedReference).count();
+    if (low > 0)
+        lowSpeedRows[id] += low;
 }
 Analysis analyze(const Session& s) {
     s.check();
@@ -244,11 +255,18 @@ Analysis analyze(const Session& s) {
             require(seg != 3 || s.task == "static" || s.task == "repairGyr", "请指定复算模式");
             auto& m = d.segments[seg];
             m = samples(s, sel, id, 3);
+            if (seg < 3)
+                a.checkDynamicSpeed(id, m);
             if (s.width == 15) {
                 m.conservativeResize(m.rows(), 5);
                 m.rightCols(2) = samples(s, sel, id, 9, 2);
             }
-            f = gyro(d);
+            try {
+                f = gyro(d);
+            } catch (const std::runtime_error& e) {
+                a.rejected[id] = QString::fromUtf8(e.what());
+                continue;
+            }
         }
         a.results.push_back({id, std::move(f)});
     }

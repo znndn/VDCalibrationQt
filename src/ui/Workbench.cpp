@@ -1,6 +1,7 @@
 #include "ui/Workbench.h"
 #include "algo/Diagnostics.h"
 #include "algo/Motion.h"
+#include "core/Feedback.h"
 #include "core/Legacy.h"
 #include "core/MagStride.h"
 #include "ui/MainWindow.h"
@@ -148,7 +149,7 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
     ui.mainToolBar->addSeparator();
     ui.mainToolBar->addActions({open, demo, save});
     ui.mainToolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    ui.tipEdit->setMaximumBlockCount(1000);
+    widget<QAbstractButton>("noPlotRadio")->setChecked(true);
     connect(ui.rotate3dAction, &QAction::toggled, ui.axes2Placeholder, &PlaceholderCanvas::rotate);
     connect(widget<QListWidget>("chooseNodeListWidget"), &QListWidget::itemSelectionChanged, this,
             [this] {
@@ -206,8 +207,10 @@ void Workbench::run(std::function<void()> work, std::function<void()> finished) 
         menu->setEnabled(true);
         if (message.isEmpty())
             finished();
-        else
+        else {
+            ui.infoTextLabel->setText("空闲中...");
             log("操作失败   " + message);
+        }
     });
     watcher->setFuture(QtConcurrent::run([work]() -> QString {
         try {
@@ -296,20 +299,51 @@ void Workbench::showSession() {
     QSignalBlocker block(list);
     for (int i = 0; i < list->count(); ++i)
         list->item(i)->setSelected(session->nodes.contains(i));
-    window.setViewState(session->task == "view" ? ViewState::DataView : ViewState::Calibration);
+    const bool detection = session->task == "basic" || session->task.startsWith("detect") ||
+                           session->task.startsWith("repair");
+    window.setViewState(session->task == "view" ? ViewState::DataView
+                        : detection             ? ViewState::AbnormalDetect
+                                                : ViewState::Calibration);
     remember();
     showResults();
     log(QString("离线回放   %1 行   %2 Hz   无串口操作").arg(session->size()).arg(session->hz));
 }
 void Workbench::showResults() {
-    ui.infoTextLabel->setText(QString("%1   %2 行   入选 %3   %4 面")
-                                  .arg(session->task.toUpper())
-                                  .arg(session->size())
-                                  .arg(analysis->selection.accepted)
-                                  .arg(analysis->selection.faces));
-    ui.showEdit->setPlainText(summary(*session, *analysis));
+    const auto& s = *session;
+    const auto& a = *analysis;
+    const bool finished = a.complete(s);
+    const auto detect = detectionText(s, a);
+    const auto gyro = calibrationText(s, a);
+    const auto motor = motorText(s, a);
+    QStringList text;
+    if (!detect.isEmpty())
+        text << detect;
+    if (!gyro.isEmpty())
+        text << gyro;
+    if (!motor.isEmpty())
+        text << motor;
+    if (source == Source::Replay || text.isEmpty() || !finished || !a.lowSpeedRows.isEmpty() ||
+        s.task == "motor" || !a.results.empty())
+        text << summary(s, a);
+    ui.showEdit->setPlainText(text.join("\n\n"));
+    QString status = a.selection.message;
+    if (source == Source::Live && stop == 2)
+        status = "已取消本次操作";
+    else if (!a.rejected.isEmpty())
+        status = "部分或全部节点未通过，禁止下发";
+    else if (!a.lowSpeedRows.isEmpty())
+        status = "动态 GYR 选入低速数据，仅供诊断，禁止下发";
+    else if (!finished)
+        status = "数据不完整，禁止下发";
+    else if (!detect.isEmpty() || s.task == "mag" || s.task == "repairMag" || s.task == "motor" ||
+             s.task == "angle" || status.isEmpty())
+        status = "空闲中...";
+    ui.infoTextLabel->setText(status);
     updatePlot();
-    window.setCalibrationCanvasVisible(session->task == "view" || !analysis->results.empty());
+    // 默认以 show_edit 的文字反馈为主。用户可通过原有切换按钮查看曲线。
+    window.setCalibrationCanvasVisible(
+        s.task == "view" ||
+        (!detect.isEmpty() && !widget<QAbstractButton>("noPlotRadio")->isChecked() && finished));
 }
 void Workbench::updatePlot() {
     if (!session || !analysis)
@@ -332,6 +366,10 @@ void Workbench::updatePlot() {
         return;
     }
     if (window.m_viewState == ViewState::Calibration) {
+        if (analysis->rejected.contains(id)) {
+            plot->setPlaceholderText(analysis->rejected.value(id));
+            return;
+        }
         for (auto& n : analysis->results)
             if (n.id == id) {
                 auto& f = n.fit;
@@ -416,7 +454,7 @@ void Workbench::calculate(QString task) {
         [s = session, output, task] {
             auto copy = *s;
             copy.task = task;
-            *output = analyze(copy);
+            *output = analyzeRecording(copy);
         },
         [this, output, task] {
             session = std::make_shared<Session>(*session);
@@ -424,7 +462,7 @@ void Workbench::calculate(QString task) {
             analysis = output;
             canApply = false;
             showResults();
-            log("复算完成，点击“校准界面”查看九参数");
+            log(analysis->complete(*session) ? "复算完成" : "复算未通过，请查看状态信息");
         });
 }
 void Workbench::action(const QString& name) {
@@ -440,17 +478,29 @@ bool Workbench::replayTest(const QString& path, const QString& dir) {
         analysis = std::make_shared<Analysis>(analyzeRecording(*session));
         showSession();
         QApplication::processEvents();
-        require(analysis->complete(*session) && !analysis->results.empty() &&
-                    ui.axes2Placeholder->hasData() &&
-                    ui.showEdit->toPlainText().contains(
-                        QString::number(analysis->results.front().fit.bias.x(), 'g', 10)),
-                "回放界面未显示计算结果");
+        require(analysis->complete(*session) && ui.showEdit->isVisible() &&
+                    !ui.axes2Placeholder->isVisible(),
+                "回放未显示状态文本或记录未通过");
+        const auto detection = detectionText(*session, *analysis);
+        if (!detection.isEmpty())
+            require(ui.showEdit->toPlainText().contains(detection), "检测文本未显示");
+        else
+            require(!analysis->results.empty() && ui.axes2Placeholder->hasData() &&
+                        ui.showEdit->toPlainText().contains(
+                            QString::number(analysis->results.front().fit.bias.x(), 'g', 10)),
+                    "回放界面未显示计算结果");
         if (session->task == "mag" || session->task == "repairMag") {
-            window.setCalibrationCanvasVisible(false);
-            QApplication::processEvents();
             require(ui.showEdit->isVisible() && ui.showEdit->toPlainText().contains("MAG 选样对照"),
                     "回放界面未显示 MAG 对照");
         }
+        require(ui.tipEdit->toPlainText().section('\n', 0, 0).contains("离线回放"),
+                "最新操作提示未置顶");
+        window.setCalibrationCanvasVisible(true);
+        QApplication::processEvents();
+        require(ui.axes2Placeholder->isVisible() && ui.axes2Placeholder->hasData(),
+                "无法主动查看已有曲线");
+        window.setCalibrationCanvasVisible(false);
+        QApplication::processEvents();
         report(dir, *session, *analysis);
         return window.grab().save(dir + "/replay.png");
     } catch (std::exception& e) {
@@ -511,7 +561,17 @@ void Workbench::command(std::function<void()> work, std::function<void()> done, 
                         }
                     } else {
                         canApply = false;
-                        log(error);
+                        if (source == Source::None || source == Source::Preview) {
+                            ui.infoTextLabel->setText("连接失败,请选择正确串口!");
+                            log(error.startsWith("应答超时")
+                                    ? "【错误】：无法接收到连接应答，连接失败！请确保设备处于开机与"
+                                      "配对成功状态！"
+                                    : "【错误】：连接失败");
+                            window.statusBar()->showMessage(error);
+                        } else {
+                            ui.infoTextLabel->setText("空闲中...");
+                            log(error);
+                        }
                         if (source == Source::Live &&
                             (error.contains("断开") || error.contains("掉线") ||
                              error.contains("无有效帧")))
@@ -540,7 +600,8 @@ void Workbench::connectDevice() {
         return;
     auto result = std::make_shared<DeviceInfo>();
     auto path = captureFile("wire", ".tsv");
-    log("连接中   " + port);
+    log("开始连接设备");
+    ui.infoTextLabel->setText("正在连接中...");
     command([this, result, port, model, path] { *result = connection->open(port, model, path); },
             [this, result, path] {
                 source = Source::Live;
@@ -558,9 +619,11 @@ void Workbench::connectDevice() {
                 window.setWindowTitle("VDCalibrationQt    实机 · " + device.identity);
                 widget<QComboBox>("chooseSuitTypeMenu")->setEnabled(false);
                 widget<QComboBox>("comMenu")->setEnabled(false);
-                ui.infoTextLabel->setText(device.description);
+                ui.infoTextLabel->setText("连接成功！");
+                window.setCalibrationCanvasVisible(false);
                 ui.menubar->actions().first()->setEnabled(false);
-                log("连接成功   " + device.description + "   日志 " + path);
+                log("连接成功");
+                window.statusBar()->showMessage(device.description + "   日志 " + path);
             });
 }
 void Workbench::disconnectDevice() {
@@ -588,6 +651,7 @@ void Workbench::disconnectDevice() {
         widget<QComboBox>("comMenu")->setEnabled(true);
         window.setWindowTitle("VDCalibrationQt    未连接");
         ui.showEdit->clear();
+        ui.infoTextLabel->clear();
         log("会话已关闭");
     };
     if (source == Source::Live)
@@ -601,7 +665,7 @@ void Workbench::loadBackup() {
     auto b = std::make_shared<Backup>();
     auto path = captureFile("parameters", ".vdbackup");
     backupPath.clear();
-    log("正在读取 Raw 和 Time 参数…");
+    ui.infoTextLabel->setText("正在读取校准参数,请销后...");
     command(
         [this, b, nodes, path] {
             *b = connection->backup(nodes);
@@ -628,6 +692,7 @@ void Workbench::loadBackup() {
                 }
             }
             ui.showEdit->setPlainText(text);
+            ui.infoTextLabel->clear();
             window.setCalibrationCanvasVisible(false);
             log(QString("已验证 %1 个节点的备份   ").arg(b->values.size()) + path);
         });
@@ -637,6 +702,12 @@ void Workbench::start(QString task) {
     Session meta;
     meta.model = device.model;
     meta.nodes = ids();
+    if (task == "basic" || task.startsWith("detect")) {
+        // startDetectButton / StatusPropertyButton / DynamicPropertyButton 均检测整机。
+        meta.nodes.clear();
+        for (int id = 0; id < nodeCount(meta.model); ++id)
+            meta.nodes << id;
+    }
     meta.hz = device.hz;
     meta.task = task;
     meta.mode = task == "view"                                           ? mode
@@ -666,6 +737,10 @@ void Workbench::start(QString task) {
     meta.options["gym"] = widget<QAbstractButton>("calibraModeToggleButton")->isChecked();
     if (task == "static")
         meta.options["time"] = true;
+    if (task == "basic" && QMessageBox::information(
+                               &window, "提示", "请尽量静置设备,勿剧烈运动,\n点击确定按钮开始检测",
+                               QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+        return;
     if (task == "motor") {
         require(widget<QComboBox>("motorSpeedCombo")->currentIndex() < 3, "请选择有效速度");
         meta.options["speed"] = widget<QComboBox>("motorSpeedCombo")->currentText().toInt();
@@ -684,8 +759,43 @@ void Workbench::start(QString task) {
     auto result = std::make_shared<Analysis>();
     session = display;
     analysis = std::make_shared<Analysis>();
-    log("自动录制   " + path);
-    window.setCalibrationCanvasVisible(true);
+    window.statusBar()->showMessage("自动录制   " + path);
+    const bool view = task == "view";
+    window.setCalibrationCanvasVisible(view);
+    ui.infoTextLabel->clear();
+    ui.showEdit->clear();
+    if (task == "basic") {
+        log("开始检测设备");
+        ui.infoTextLabel->setText("设备检测中...");
+    } else if (task == "detectStatic") {
+        log("开始检测静态性能");
+        ui.infoTextLabel->setText("静态性能检测中...");
+    } else if (task == "detectDynamic") {
+        log("开始检测动态性能");
+        ui.showEdit->setPlainText("请穿戴好设备,\n在磁场环境良好的位置进行旋转2至3圈,"
+                                  "\n开始前有5秒准备倒计时,\n开始后提供10秒时间进行旋转");
+    } else if (task == "repairAcc") {
+        log("开始静态修复");
+        ui.infoTextLabel->setText("静态修复中...");
+    } else if (task == "motor") {
+        log("开始采集电机数据，当前选择参数为：" + QString::number(meta.options["speed"].toInt()));
+        ui.infoTextLabel->setText("电机数据采集中...");
+    }
+    if (task == "repairAcc" || task == "detectStatic")
+        ui.showEdit->setPlainText(
+            "请将设备放入盒子中静置,\n当前方位数据收集完毕后进行翻转换面来收集其他方位数据,"
+            "\n一共需收集6个朝向的数据(盒子的6个面)");
+    if (task == "repairMag")
+        ui.showEdit->setPlainText(
+            meta.options["gym"].toBool()
+                ? "请将设备穿戴身上,\n按动作规范做体操，直至计时结束\n中途退出请按取消操作按钮"
+                : "请将设备放入盒子中静置,"
+                  "\n按六面分别360°转体旋转，每面5s时间，做完六面\n中途退出请按取消操作按钮");
+    if (task == "repairGyr")
+        ui.showEdit->setPlainText(
+            "请将设备放入盒子中静置,\n一直静止等到数据收集完毕\n中途退出请按取消操作按钮");
+    if (task.startsWith("gyr"))
+        ui.showEdit->setPlainText("请保持静止，电机暂不启动");
     auto notify = [this, display](Progress p) {
         QMetaObject::invokeMethod(
             this,
@@ -695,11 +805,14 @@ void Workbench::start(QString task) {
                 display->batches.push_back(p.recent);
                 if (display->batches.size() > 300)
                     display->batches.erase(display->batches.begin());
-                ui.infoTextLabel->setText(QString("%1   %2 行   入选 %3   %4 面")
-                                              .arg(p.message)
-                                              .arg(p.rows)
-                                              .arg(p.selected)
-                                              .arg(p.faces));
+                if (!p.message.isEmpty())
+                    ui.infoTextLabel->setText(p.message);
+                if (display->task.startsWith("gyr") && p.initialized >= 200 &&
+                    !display->options.contains("dynamicStarted")) {
+                    display->options["dynamicStarted"] = true;
+                    ui.showEdit->setPlainText("动态采集中\n初始化完成，按现场规程启动并保持旋转。\n"
+                                              "“请静止”指当前朝向还未稳定。程序不控制电机。");
+                }
                 window.statusBar()->showMessage(
                     QString("接收 %1    错误 %2    估计丢帧 %3    峰值积压 %4 B    最慢批次 %5 ms")
                         .arg(p.frames)
@@ -707,24 +820,45 @@ void Workbench::start(QString task) {
                         .arg(p.gaps)
                         .arg(p.backlog)
                         .arg(p.ms, 0, 'f', 2));
-                if (!paused)
+                if (!paused && ui.axes2Placeholder->isVisible())
                     updatePlot();
             },
             Qt::QueuedConnection);
     };
     command(
-        [this, meta, full, path, result, notify] {
+        [this, meta, full, path, result, notify]() mutable {
+            if (meta.task == "basic") {
+                // 保存本次读取的检测等级，既不替代写前备份，也不沿用上次会话。
+                try {
+                    meta.options["parameterGrades"] =
+                        parameterGrades(connection->backup(meta.nodes));
+                } catch (const std::exception& e) {
+                    meta.options["parameterError"] = QString::fromUtf8(e.what());
+                }
+                if (stop == 2)
+                    return;
+            }
             *full = connection->collect(meta, path, stop, notify);
             try {
-                if (stop != 2)
+                if (stop != 2) {
+                    if (meta.task == "motor" || meta.task == "acc" || meta.task == "mag" ||
+                        gyroSlot(meta.task) >= 0)
+                        QMetaObject::invokeMethod(
+                            this,
+                            [this] { ui.infoTextLabel->setText("正在计算校准参数,请销后..."); },
+                            Qt::QueuedConnection);
                     *result = analyze(*full);
-                else
+                } else
                     result->selection = selectSamples(*full);
             } catch (std::exception& e) {
                 result->warnings << e.what();
             }
         },
         [this, full, result, path] {
+            if (stop == 2 && full->nodes.empty()) {
+                ui.infoTextLabel->setText("已取消本次操作");
+                return;
+            }
             session = full;
             analysis = result;
             canApply = stop != 2 && result->warnings.isEmpty() && !result->results.empty() &&
@@ -732,7 +866,21 @@ void Workbench::start(QString task) {
             if (stop != 2)
                 remember();
             showResults();
-            log((stop == 2 ? "已取消，原始记录已保留   " : "采集结束   ") + path);
+            if (stop == 2)
+                log("已取消本次操作");
+            else if (!replayComplete(*full, result->selection))
+                log("数据收集未完成，请检查记录");
+            else if (full->task == "basic")
+                log("设备检测完成");
+            else if (full->task == "detectStatic")
+                log("静态性能检测完成");
+            else if (full->task == "detectDynamic")
+                log("动态性能检测完成");
+            else if (full->task == "motor" && !result->extra.isEmpty())
+                log(motorText(*full, *result));
+            if (full->task.startsWith("repair") && result->complete(*full))
+                log("二次校准计算完成，未写入设备");
+            window.statusBar()->showMessage("记录   " + path);
         },
         true);
 }
@@ -740,6 +888,11 @@ void Workbench::remember() {
     int i = gyroSlot(session->task);
     if (i < 0)
         return;
+    if(!replayComplete(*session,analysis->selection) || !analysis->lowSpeedRows.isEmpty()){
+        segments[i].reset();
+        widget<QCheckBox>(checks[i])->setChecked(false);
+        return;
+    }
     segments[i] = session;
     widget<QCheckBox>(checks[i])->setChecked(true);
     if (i == 3)
@@ -763,6 +916,7 @@ void Workbench::finishGyro() {
     int id = widget<QLineEdit>("motorIdEdit")->text().toInt();
     auto speed = id == measuredId ? measured : std::array<double, 3>{};
     auto joined = std::make_shared<Session>();
+    ui.infoTextLabel->setText("正在计算校准参数,请销后...");
     run(
         [result, list, time, speed, joined, id] {
             *joined = joinGyro(list, time, speed, id);
@@ -771,7 +925,7 @@ void Workbench::finishGyro() {
         [this, result, joined] {
             session = joined;
             analysis = result;
-            canApply = source == Source::Live;
+            canApply = source == Source::Live && result->complete(*joined);
             showResults();
             log(session->options["measured"].toBool() ? "已用当前电机三档实测速度"
                                                       : "电机实测不全或 ID 变化，本次均用默认速度");
@@ -820,11 +974,18 @@ void Workbench::motorParams(bool save) {
                 measuredMotorSpeed(entry["MotorSpeed"].toDouble(), entry["CirclesNum"].toDouble());
         }
         measuredId = id;
-        log(QString("电机 %1   8000 / 24000 / 36000   %2 / %3 / %4 rad/s   缺档则全部回退默认")
-                .arg(id)
-                .arg(measured[0])
-                .arg(measured[1])
-                .arg(measured[2]));
+        if (motor.isEmpty()) {
+            log("【错误】：未检测到存在电机参数,请进行电机速度校正");
+            return;
+        }
+        QStringList lines{"检测到存在电机" + widget<QLineEdit>("motorIdEdit")->text() + "参数"};
+        int slot = 0;
+        for (QString k : {"8000", "24000", "36000"}) {
+            double speed = measured[slot++];
+            lines << (speed > 0 ? "  * 检测到" + k + "的校正速度为" + QString::number(speed, 'g', 5)
+                                : "  * 未检测到" + k + "的校正速度");
+        }
+        log(lines.join("\n"));
     } catch (std::exception& e) {
         log(e.what());
     }
@@ -888,7 +1049,9 @@ void Workbench::showPlan(QString operation) {
             std::erase_if(filter.results, [&](auto& n) { return !selected.contains(n.id); });
             require(!filter.results.empty(), "所选节点无校准结果");
             proposed = merge(b.values, filter, task, time);
-            eligible &= canApply && analysis->warnings.empty() && task != "mag";
+            eligible &= canApply && analysis->complete(*session) &&
+                        analysis->lowSpeedRows.isEmpty() && analysis->warnings.empty() &&
+                        task != "mag";
         }
         auto plan = changes(b, proposed, targets, fields);
         QDialog dialog(&window);
@@ -985,9 +1148,9 @@ void Workbench::modeAction(const QString& name) {
             mode = "after";
         if (name.endsWith("QuaRawTime"))
             mode = "qua";
-        if (session) {
+        window.setCalibrationCanvasVisible(window.m_viewState == ViewState::DataView);
+        if (session && window.m_viewState == ViewState::DataView) {
             updatePlot();
-            window.setCalibrationCanvasVisible(true);
         }
         log(name);
         return;
@@ -1008,7 +1171,10 @@ void Workbench::modeAction(const QString& name) {
                     device.role = *role;
                     window.setPrivilegeLevel(*role);
                     window.setViewState(ViewState::Connected);
-                    log(*role == PrivilegeLevel::Normal ? "未获得权限" : "已通过本机授权校验");
+                    log(*role == PrivilegeLevel::Factory ? "进入出厂模式，所有权限已开启"
+                        : *role == PrivilegeLevel::Admin
+                            ? "进入管理员模式，请谨慎操作,操作完成请关闭软件"
+                            : "输入的密码非管理员密码，请与工作人员联系");
                 });
         return;
     }
@@ -1027,9 +1193,11 @@ void Workbench::modeAction(const QString& name) {
     if (name == "版本读取" && source == Source::Live) {
         auto versions = std::make_shared<QString>();
         auto nodes = ids();
+        ui.infoTextLabel->setText("版本读取中...");
         command([this, versions, nodes] { *versions = connection->versions(nodes); },
                 [this, versions] {
                     ui.showEdit->setPlainText(*versions);
+                    ui.infoTextLabel->clear();
                     window.setCalibrationCanvasVisible(false);
                 });
         return;

@@ -9,12 +9,13 @@ struct DeviceInfo {
     SuitType model = SuitType::VDSuitFull;
     bool body = false, right = false, left = false;
     int hz = 0;
+    QJsonObject voltage;
     QString identity, description;
     PrivilegeLevel role = PrivilegeLevel::Normal;
 };
 struct Progress {
     QString message;
-    int rows = 0, selected = 0, faces = 0;
+    int rows = 0, selected = 0, faces = 0, initialized = 0;
     qint64 frames = 0, errors = 0, gaps = 0, backlog = 0;
     double ms = 0;
     Batch recent;
