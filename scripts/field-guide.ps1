@@ -56,6 +56,7 @@ $state = @{
     lastWriteNode = 1
     lastWriteMode = 'acc-1lsb'
     lastBackupPath = ''
+    needsRebootAfterVersions = $false
 }
 
 function Load-SessionState {
@@ -85,11 +86,6 @@ Load-SessionState
 
 # 按优先级排列的实机测试清单（最省现场时间）
 $taskList = @(
-    [pscustomobject]@{
-        Id='versions'; Priority='P0'; Name='固件/硬件版本读取 (0xf1)'; Est='~10 秒'; Flag='--versions'; Prefix='ver'; Goal=0;
-        Instructions="1. 确认原版 MATLAB 工具已关闭并断开串口。`r`n2. 保持 Full 控制器上电、设备静置即可。`r`n3. 点击「开始本项 (只读)」读取 0–16 号节点 FW/HW 版本（自动脱敏序列号）。"
-        DoneHint='重要：原版固件在 0x25/0xf7 版本查询后会停留在明文模式，读取结束后必须重启控制器电源约 5 秒再做后续采集！'
-    },
     [pscustomobject]@{
         Id='static'; Priority='P1'; Name='静止 GYR + 时间比例 (Qt 原生)'; Est='~25 秒'; Flag='--static'; Prefix='static-qt'; Goal=1000;
         Instructions="1. 将整套 Full 传感器平放在稳定桌面，完全不要触碰。`r`n2. 点击「开始本项 (只读)」，等待收满 1000 行自动结束。`r`n3. 作用：补齐 Qt 原生静止 GYR 采集来源，并与 12-29 MATLAB 录制对照物理指标。"
@@ -134,6 +130,11 @@ $taskList = @(
         Id='detectDynamic'; Priority='P4'; Name='穿戴/远离金属动态 MAG 检测 (15s)'; Est='~20 秒'; Flag='--detect-dynamic --nodes 1,4'; Prefix='dyndet-qt'; Goal=0;
         Instructions="1. 远离桌面磁铁/钢架，手持或穿戴节点 1、4。`r`n2. 前 5 秒倒计时保持静止，显示「还剩 Xs」后多方向平稳转动。`r`n3. 满 15 秒自动结束。"
         DoneHint='替代之前借用盒子转动记录的动态检测（上次 ID 1/4 超 0.02 G）。'
+    },
+    [pscustomobject]@{
+        Id='versions'; Priority='P5'; Name='固件/硬件版本读取 (0xf1, 完后需重启)'; Est='~10 秒'; Flag='--versions'; Prefix='ver'; Goal=0;
+        Instructions="1. 建议所有采集完成后最后再测，避免反复重启控制器。`r`n2. 保持 Full 控制器上电、设备静置即可。`r`n3. 原版固件执行 0x25/0xf7 后会停留在明文模式，读取结束后必须断电重启控制器约 5 秒。"
+        DoneHint='重要：0xf1 版本读取已通过 17/17（身体 FW 4.2 / 手套根 5、8 FW 3.3），无需重复点击。'
     }
 )
 
@@ -444,6 +445,15 @@ $btnStart.Add_Click({
         [void][System.Windows.Forms.MessageBox]::Show('未检测到 XR21V1410 (Full) 串口，请确认线缆连接并刷新。')
         return
     }
+    if ($t.Id -ne 'versions' -and $state.needsRebootAfterVersions) {
+        $ans = [System.Windows.Forms.MessageBox]::Show(
+            "你刚刚执行过 0xf1 版本读取。原版固件在 0x25/0xf7 后会停留在明文模式，`r`n不重启控制器会导致后续采集超时！`r`n`r`n请问你是否已将控制器断电约 5 秒并重新上电？",
+            '需要重启控制器',
+            [System.Windows.Forms.MessageBoxButtons]::YesNo,
+            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        if ($ans -ne 'Yes') { return }
+        $state.needsRebootAfterVersions = $false
+    }
     $outDir = Join-Path $LocalRoot ("$($t.Prefix)-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     $argStr = "--confirmed-full $port --new-directory `"$outDir`" $($t.Flag)"
     $psi = New-Object Diagnostics.ProcessStartInfo
@@ -742,6 +752,12 @@ $timer.Add_Tick({
                 $banner.BackColor = [Drawing.Color]::FromArgb(255, 215, 210)
                 $banner.ForeColor = [Drawing.Color]::FromArgb(150, 25, 20)
                 $banner.Text = '警告: 混入低速行 (<=0.03 rad/s)，仅供诊断禁下发！'
+            } elseif ($tid -eq 'versions') {
+                $state.needsRebootAfterVersions = $true
+                $state.tasks[$tid].status = '通过(需重启)'
+                $banner.BackColor = [Drawing.Color]::FromArgb(255, 228, 175)
+                $banner.ForeColor = [Drawing.Color]::FromArgb(140, 65, 0)
+                $banner.Text = "版本读取完成！请先重启控制器电源 5 秒再测其他项"
             } else {
                 $state.tasks[$tid].status = '已采集'
                 $banner.BackColor = [Drawing.Color]::FromArgb(204, 240, 212)
