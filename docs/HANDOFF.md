@@ -53,3 +53,8 @@
   - P3：经操作员逐次明确确认后执行 `±1 LSB` 写入→自动读回→断电重启复验→恢复原始备份→最终基线校验（先 ID 1 身体节点，可选再测 ID 5 六节点组）；
   - P4：远离金属独立 `detectDynamic`（15 s）。
   - 非 Full 机型（`mHandPro`、`DreamsCapX1`、`VDSuit`/`X1 Link`）现场暂未确认有硬件，保持列为待验。
+- **今晚/明日接手速查**：
+  - 截至 `18:28`，全部 **8 份** `original.vdbackup` SHA-256 一致（`46A930E5...6778B9`），**0 次参数写入**；
+  - `18:16:39 / 18:16:53 / 18:18:17` 三次 `0x80` 握手无应答（请明日先检查电池电量、控制器电源与 USB 接收器）；
+  - 明日直接启动最新向导 `powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\field-guide.ps1` 继续 P2 → P3 → P4；注意 `versions`（`P5`）已通过 17/17 无需重复点击，若点击则测完必须**拔插 USB 接收器 + 重启控制器 5–10 秒**；
+  - `scripts/reference.ps1` 默认 `-Source` 在 Windows PowerShell 5.1（无 BOM）下中文路径会被按 GBK 解码，直接调用 `compare.ps1` / `reference.ps1` 时请显式传 `-Source`。
