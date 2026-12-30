@@ -1,0 +1,9 @@
+repairMag.mask.csv n=2066 max=0 @(1,1) rmse=0 PASS
+repairMag_1.corrected.csv n=1419 max=1.11022e-16 @(1,1) rmse=7.1839e-17 PASS
+repairMag_1.input.csv n=1419 max=0 @(1,1) rmse=0 PASS
+repairMag_1.metrics.csv n=1 max=1.04083e-17 @(1,1) rmse=1.04083e-17 PASS
+repairMag_1.params.csv n=10 max=1.11022e-16 @(1,1) rmse=4.07725e-17 PASS
+repairMag_4.corrected.csv n=1419 max=5.55112e-17 @(1,1) rmse=3.38382e-17 PASS
+repairMag_4.input.csv n=1419 max=0 @(1,1) rmse=0 PASS
+repairMag_4.metrics.csv n=1 max=0 @(1,1) rmse=0 PASS
+repairMag_4.params.csv n=10 max=5.20417e-17 @(1,1) rmse=2.34541e-17 PASS

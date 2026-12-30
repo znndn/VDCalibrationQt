@@ -178,20 +178,49 @@ QString Device::versions(const QList<int>& ids) {
     QString result = info.identity + "\n" + info.description + "\n";
     if (info.model != SuitType::VDSuitFull)
         return result;
+    // Match VDWAP::ReadVersionVDSuitFull: exit scrambled mode (0x25), send the
+    // version-query connect frame (0xf7, same handshake payload as 0x80), wait
+    // 200 ms, then query each body/root ID (0..16) with plaintext 0xf1.
+    const bool wasCoded = coded.value(255);
+    const Bytes hs = profile.handshake(info.model, 255);
+    const Bytes payload = hs.mid(9, hs.size() - 11);
+    send(command(false, 255, 0x25));
+    QElapsedTimer drain;
+    drain.start();
+    while (drain.elapsed() < 300) {
+        if (port->bytesAvailable() || port->waitForReadyRead(40))
+            log("rx", port->readAll());
+    }
+    coded[255] = false;
+    request(command(false, 255, 0xf7, payload), 255, 0xf7, false, 1500);
+    QThread::msleep(200);
     for (int id : ids)
         if (id <= 16) {
-            auto f = request(command(false, id, 0xf1), id, 0xf1, true);
-            require(f.size() >= 19, "版本应答过短");
-            result += QString("ID %1   FW %2.%3   HW %4.%5   20%6-%7-%8\n")
-                          .arg(id)
-                          .arg(number(f, 10))
-                          .arg(number(f, 11))
-                          .arg(number(f, 12))
-                          .arg(number(f, 13))
-                          .arg(number(f, 14))
-                          .arg(number(f, 15))
-                          .arg(number(f, 16));
+            try {
+                auto f = request(command(false, id, 0xf1), id, 0xf1, false, 800);
+                require(f.size() >= 19, "版本应答过短");
+                result += QString("ID %1   FW %2.%3   HW %4.%5   20%6-%7-%8\n")
+                              .arg(id)
+                              .arg(number(f, 10))
+                              .arg(number(f, 11))
+                              .arg(number(f, 12))
+                              .arg(number(f, 13))
+                              .arg(number(f, 14))
+                              .arg(number(f, 15))
+                              .arg(number(f, 16));
+            } catch (const std::exception& e) {
+                result += QString("ID %1   未响应 (%2)\n").arg(id).arg(QString::fromUtf8(e.what()));
+            }
         }
+    // Restore the original handshake state so subsequent commands stay valid.
+    if (wasCoded) {
+        try {
+            request(hs, 255, 0x80, false, 1500);
+            coded[255] = true;
+        } catch (...) {
+            coded[255] = false;
+        }
+    }
     return result;
 }
 QList<int> Device::streams(const QList<int>& nodes) const {

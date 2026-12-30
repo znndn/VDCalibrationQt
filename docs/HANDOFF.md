@@ -33,3 +33,19 @@
 - 08abdcd 切到新版协议与电机分析。bfcf534 接通 Qt 串口工作线程、权限和备份写入预览。
 - 1a78826 开放新版 X1 Link，补齐组应答校验、诊断、修复及 MAT 互转。Full v3 的 Raw/Time 应答按还原数据校验，5/8 组 D3 外层少报 10 字节，特例限于对应地址、指令、长度与校验全部匹配。
 - 本阶段补了多段 GYR 可重放记录、读写组帧逐字节比对、异步录制、压力测试与部署后离屏插件。保留 wincrypt.h 前注释，避免格式化时排到 windows.h 前面。
+
+## 2026-12-30 实机验证推进与修改说明（供后续接手）
+
+- **当前分支与基线**：`calibration_algorithm_verification`（快进同步至 `origin/feature/vd-calibration`）；脱敏公开证据统一归档于 [docs/evidence/](evidence/README.md)，本地原始记录仅留存在忽略目录 `local/`。
+- **本轮代码修改清单**：
+  1. `src/protocol/Device.cpp`（`Device::versions()`）：修复实机 P0 暴露的 `0xf1` 超时问题，对齐原版 `VDWAP::ReadVersionVDSuitFull` 的 `0x25 → 0xf7 → 200 ms → 明文 0xf1 → 恢复 0x80` 流程；复测 17/17 节点通过（身体 FW 4.2，手套根 5/8 FW 3.3）。
+  2. `src/record.cpp`：保持严格**只读**，扩展 `--versions`、`--static`、`--acc`、`--gyr-8000` / `--gyr-24000` / `--gyr-36000`、`--motor SPEED --node N --circles C --motor-id M`、`--detect-dynamic [--nodes ...]`。
+  3. `src/writetest.cpp`（新增独立目标 `vdwritetest`，仅非 `VD_OFFLINE_ONLY` 构建）：受控 `±1 LSB` 可逆探针闭环工具（`preview` 零写入并生成独立令牌 → `apply` 校验+写+读回+`retest` → 重启后只读 `verify` → 独立恢复令牌 `restore` → 最终基线校验）。
+  4. `scripts/field-guide.ps1`（新增 WinForms 图形界面实机向导）与 `scripts/summarize-evidence.py`（脱敏证据生成脚本）。
+  5. `CMakeLists.txt`：注册 `vdwritetest` 构建目标；未修改 `src/ui/` 或任何校准算法与现有防护门禁。
+- **下一步现场待执行（已具备电机夹具，8000/24000/36000 可跑 10 圈）**：
+  - P1：Qt 原生 `--static`（~25 s）、`--acc` 24 面（~2 min）；
+  - P2：干净动态 GYR（24000 / 8000 / 36000，无停机低速行）+ Qt 原生 10 圈电机（24000 / 8000 / 36000）→ 真实 `gyroCombined`；
+  - P3：经操作员逐次明确确认后执行 `±1 LSB` 写入→自动读回→断电重启复验→恢复原始备份→最终基线校验（先 ID 1 身体节点，可选再测 ID 5 六节点组）；
+  - P4：远离金属独立 `detectDynamic`（15 s）。
+  - 非 Full 机型（`mHandPro`、`DreamsCapX1`、`VDSuit`/`X1 Link`）现场暂未确认有硬件，保持列为待验。
