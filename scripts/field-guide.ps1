@@ -98,17 +98,17 @@ $taskList = @(
     },
     [pscustomobject]@{
         Id='gyr24000'; Priority='P2'; Name='干净动态 GYR 24000 档 (无停机行)'; Est='~2 分钟'; Flag='--gyr-24000'; Prefix='gyr24k-clean'; Goal=24;
-        Instructions="1. 点击开始时【不要启动电机】，先静置等前 200 帧初始化完成。`r`n2. 看到绿色横幅【初始化完成，请立刻启动匀速旋转】后再启动/旋转至稳定 24000 档。`r`n3. 依次切换不同转轴朝向，保持各方向稳态。`r`n4. 在【关闭电机之前】点击「结束并保存」，避免混入停机低速行！"
+        Instructions="1. 【重要】为避免启动间隙吸入低速行（原版不判绝对转速），请先开启 24000 档电机并保持单一固定朝向匀速稳态转动，再点击开始！`r`n2. 前 200 帧初始化完成后，保持匀速并依次切换不同转轴朝向。`r`n3. 依次切换不同转轴朝向，保持各方向稳态。`r`n4. 在【关闭电机之前】点击「结束并保存」，避免混入停机低速行！"
         DoneHint='上次 152428 混入了 256 行低速数据被门禁拦截；本次验证干净动态 GYR 校准。'
     },
     [pscustomobject]@{
         Id='gyr8000'; Priority='P2'; Name='干净动态 GYR 8000 档 (联合校准)'; Est='~2 分钟'; Flag='--gyr-8000'; Prefix='gyr8k-clean'; Goal=24;
-        Instructions="1. 开始时保持静止，不要启动电机，等待前 200 帧初始化完成。`r`n2. 绿色横幅提示后以 8000 档匀速旋转并变换多个转轴方向。`r`n3. 【停机前】点击「结束并保存」。"
+        Instructions="1. 【重要】请先开启 8000 档电机并保持单一固定朝向匀速稳态转动，再点击开始（避免启动间隙吸入 <=0.03 rad/s 低速行）！`r`n2. 初始化完成后依次切换不同转轴方向。`r`n3. 【停机前】点击「结束并保存」。"
         DoneHint='用于后续与 24000/36000/static 组装真实 gyroCombined 联合校准。'
     },
     [pscustomobject]@{
         Id='gyr36000'; Priority='P2'; Name='干净动态 GYR 36000 档 (联合校准)'; Est='~2 分钟'; Flag='--gyr-36000'; Prefix='gyr36k-clean'; Goal=24;
-        Instructions="1. 开始时保持静止，不要启动电机，等待前 200 帧初始化完成。`r`n2. 绿色横幅提示后以 36000 档匀速旋转并变换多个转轴方向。`r`n3. 【停机前】点击「结束并保存」。"
+        Instructions="1. 【重要】请先开启 36000 档电机并保持单一固定朝向匀速稳态转动，再点击开始（避免启动间隙吸入 <=0.03 rad/s 低速行）！`r`n2. 初始化完成后依次切换不同转轴方向。`r`n3. 【停机前】点击「结束并保存」。"
         DoneHint='用于后续与 8000/24000/static 组装真实 gyroCombined 联合校准。'
     },
     [pscustomobject]@{
@@ -713,7 +713,7 @@ $timer.Add_Tick({
                 } elseif ($init -lt 200) {
                     $banner.BackColor = [Drawing.Color]::FromArgb(255, 236, 179)
                     $banner.ForeColor = [Drawing.Color]::FromArgb(130, 70, 0)
-                    $banner.Text = "请保持静止！初始化 $init / 200 帧（勿启电机）"
+                    $banner.Text = "初始化 $init / 200 帧（保持当前匀速稳态或静置不动）"
                 } else {
                     $progBar.Value = [Math]::Min($progBar.Maximum, $faces)
                     $banner.BackColor = [Drawing.Color]::FromArgb(204, 242, 214)
