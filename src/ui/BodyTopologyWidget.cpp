@@ -257,24 +257,27 @@ QPointF BodyTopologyWidget::toScreen(const QPointF& world, const QRectF& plotRec
     return {ox + (world.x() - wb.left()) * s, oy + (wb.bottom() - world.y()) * s};
 }
 
+int BodyTopologyWidget::partGrade(const Part& part) const {
+    const auto it = m_grades.constFind(part.dotId);
+    if (it != m_grades.cend())
+        return it.value();
+    const auto parentIt = m_grades.constFind(part.nodeId);
+    return parentIt != m_grades.cend() ? parentIt.value() : -1;
+}
+
+bool BodyTopologyWidget::partOnline(const Part& part) const {
+    return partGrade(part) != 3 && (m_online & (1u << part.dotId)) != 0;
+}
+
 QColor BodyTopologyWidget::partColor(const Part& part) const {
     const auto& pal = plotPalette();
-    const auto it = m_grades.constFind(part.dotId);
-    const auto parentIt = m_grades.constFind(part.nodeId);
-    const int grade = (it != m_grades.cend()) ? it.value()
-                      : (parentIt != m_grades.cend()) ? parentIt.value()
-                                                      : -1;
-    if (grade >= 0) {
-        if (grade == 2)
-            return pal.nodeBad;
-        if (grade == 1)
-            return pal.nodeWarning;
-        if (grade == 3)
-            return pal.nodeMissing;
-        if (grade == 4)
-            return pal.nodeUnknown;
-        return m_selected.contains(part.nodeId) ? pal.nodeSelected : pal.nodeSelected.lighter(135);
-    }
+    const int grade = partGrade(part);
+    if (grade == 2 || grade == 4)
+        return pal.nodeBad;
+    if (grade == 1)
+        return pal.nodeWarning;
+    // Normal (0), missing in detection window (3, shown via offline dot), or ungraded (-1)
+    // all follow selection state so body and glove colors always match the legend.
     return m_selected.contains(part.nodeId) ? pal.nodeSelected : pal.nodeUnselected;
 }
 
@@ -289,9 +292,9 @@ QString BodyTopologyWidget::gradeText(int id) const {
     case 2:
         return QStringLiteral("异常");
     case 3:
-        return QStringLiteral("缺失");
+        return QStringLiteral("缺失（窗口内无数据）");
     case 4:
-        return QStringLiteral("无法评级");
+        return QStringLiteral("无法评级（窗口内部分行缺失）");
     default:
         return {};
     }
@@ -344,7 +347,7 @@ void BodyTopologyWidget::paintEvent(QPaintEvent*) {
         }
 
         // Sensor center dot (h_body_dot: green = online, red = offline)
-        const bool online = (m_online & (1u << part.dotId)) != 0;
+        const bool online = partOnline(part);
         const double dr = std::max(part.smallDot ? 2.1 : 3.0, part.dotRadius * scale);
         p.setPen(QPen(QColor(0x11, 0x11, 0x11), 0.8));
         p.setBrush(online ? pal.dotOnline : pal.dotOffline);
@@ -420,9 +423,10 @@ void BodyTopologyWidget::mouseMoveEvent(QMouseEvent* event) {
     }
     if (idx >= 0) {
         const auto& part = m_parts.at(idx);
-        const bool online = (m_online & (1u << part.dotId)) != 0;
+        const bool online = partOnline(part);
         const bool sel = m_selected.contains(part.nodeId);
-        const QString g = gradeText(part.dotId);
+        const int gVal = partGrade(part);
+        const QString g = gradeText(m_grades.contains(part.dotId) ? part.dotId : part.nodeId);
         QString tip = QStringLiteral("节点 %1%2\n状态：%3 · %4")
                           .arg(part.dotId)
                           .arg(part.dotId != part.nodeId
@@ -430,7 +434,7 @@ void BodyTopologyWidget::mouseMoveEvent(QMouseEvent* event) {
                                    : QString())
                           .arg(online ? QStringLiteral("在线") : QStringLiteral("离线"),
                                sel ? QStringLiteral("已选") : QStringLiteral("未选"));
-        if (!g.isEmpty())
+        if (!g.isEmpty() && gVal >= 0)
             tip += QStringLiteral("\n评级：%1").arg(g);
         QToolTip::showText(event->globalPosition().toPoint(), tip, this);
     } else {

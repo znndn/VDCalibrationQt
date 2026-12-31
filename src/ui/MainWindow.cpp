@@ -263,10 +263,14 @@ void MainWindow::setResultBundle(const vd::ui::ResultBundle& bundle, bool showTa
                 auto* item = new QTableWidgetItem(row.at(c));
                 item->setTextAlignment(c == 0 ? Qt::AlignCenter : Qt::AlignVCenter | Qt::AlignLeft);
                 if (row.at(c) == QStringLiteral("异常") ||
+                    row.at(c) == QStringLiteral("无法评级") ||
                     row.at(c).contains(QStringLiteral("拦截")) ||
                     row.at(c).contains(QStringLiteral("禁写"))) {
                     item->setForeground(QColor(0x9B, 0x1C, 0x1C));
                     item->setBackground(QColor(0xFF, 0xE8, 0xE8));
+                } else if (row.at(c) == QStringLiteral("缺失")) {
+                    item->setForeground(QColor(0x55, 0x55, 0x55));
+                    item->setBackground(QColor(0xEE, 0xF0, 0xF2));
                 } else if (row.at(c) == QStringLiteral("下降")) {
                     item->setForeground(QColor(0x6E, 0x4E, 0x00));
                     item->setBackground(QColor(0xFF, 0xF5, 0xCE));

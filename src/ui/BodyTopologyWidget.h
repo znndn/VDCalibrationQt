@@ -43,6 +43,8 @@ class BodyTopologyWidget : public QWidget {
     QRectF worldBounds() const;
     QPointF toScreen(const QPointF& world, const QRectF& plotRect, const QRectF& wb) const;
     int hitTest(const QPoint& pos) const;
+    int partGrade(const Part& part) const;
+    bool partOnline(const Part& part) const;
     QColor partColor(const Part& part) const;
     QString gradeText(int id) const;
 
