@@ -40,3 +40,16 @@ Protocol 的 Parser、Decoder、Device 负责分帧、分组、连接和采集�
 Full 使用独立的 `ReadDataQuatRawTimsVDSuitFull`，其列求和原本已指定维度，手指时钟补偿另受同批掌根回绕的条件限制。不能把 X1 结论外推到 Full。
 
 新增 Full 合成用例后共 152/152 通过。见 [12 月 31 日 Full 时间回跳与差异](evidence/verification-20261231.md)。在 `checkClocks` 可查看原始和入选行的首个回跳，在 `combineGyro` 可查看启用时间修正时的拦截。
+
+## 前端 UI 与绘图组件（`feature/vd-calibration-ui`）
+
+未改动 `src/algo/`、`src/protocol/` 或 `src/core/`，仅通过纯 Qt 6 Widgets / `QPainter` / Eigen 3.4 新增白底浅色主题与 MATLAB 对齐的绘图交互（零新增 Qt 模块依赖，保持 `scripts/package.ps1` 与离屏测试兼容）：
+
+| 组件 | 职责 |
+| --- | --- |
+| `src/ui/Theme.{h,cpp}` | 强制浅色/白底主题（无深色入口）、MATLAB 语义按钮色（`Reset`/修复红、盒子/体操青绿、清除接收青/粉、暂停激活绿）、默认曲线色序、`getPlotNum` 子图排布与纯 `QPainter` 图标 |
+| `src/ui/BodyTopologyWidget.{h,cpp}` | 复刻 `plot_mini.m` 与 `plot_mHandPro.m` 多边形解剖体块、在线圆点（绿/红）、选中/未选/下降/异常着色、双遍 ID 标签与点击联动节点选择 |
+| `src/ui/Plot2DWidget.{h,cpp}` | Min-Max 保峰降采样、自适应刻度网格、可选 `'-*'` 标记、水平参考线（`mean±2σ` / `0.03 rad/s`）、竖线标注（分歧行/启停区间）、`优异/一般/差` 阈值色带、点击图例显隐、十字光标读值、缩放/平移/复位与 24/6 面 `DetectorMultFace` 网格模式 |
+| `src/ui/Plot3DWidget.{h,cpp}` | Eigen 3.4 软渲染 `plot3`/`scatter3`、`view([1,1,1])` 默认视角、三维坐标框与网格、参考球线框、拖拽旋转/滚轮缩放/Shift 或右键平移/双击复位 |
+| `src/ui/FigureGridWidget.{h,cpp}` | `getPlotNum(N)` 多子图面板、内联图例、点击子图放大与上/下切换、弹出独立窗口 |
+| `src/ui/ResultViewAdapter.{h,cpp}` | 只读适配层：按 `Session`/`Analysis` 构建 `DataView`、校准模长/3D/`2×3` 比例正交、`gyroCombined` 分段与时间对比、`basic`/`detectStatic`/`detectDynamic` 检测曲线、`motor` `2×1` 转速带、MAG 双路径对照、门禁徽章与参数量化表 |

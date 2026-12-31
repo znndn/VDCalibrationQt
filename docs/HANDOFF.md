@@ -73,3 +73,10 @@
 - **关键确认**：三档电机 10 圈均为目测参照物（误差不超过 `1/5` 圈）、顺时针、无异常；`R015` 动态磁检距离无法判断、已尽量远离电子设备（两节点均正常，暂不标为穿戴验证）；操作员反馈 `detectDynamic` 10 s 有效转动偏短（未改代码/门限）。
 - **安全状态**：本轮采集 **0 次参数写入 / Reset / 恢复 / `0xf1` 读取**，`COM3` 已释放；所有 27 节点备份 SHA-256 均为 `46A930E5...6778B9`，节点 `1` 与节点 `4` 分组备份均与基线一致。
 - **下一步**：对上述 8 份原始候选执行 MATLAB R2020a 同输入双算、`0 LSB` 量化核验与三档 `gyroCombined`（实测速度 vs 默认回退）；之后再单独确认并执行 `vdwritetest` 受控 `±1 LSB` 写入/读回/重启/恢复闭环。
+
+## 2026-12-31 UI 重构（分支 `feature/vd-calibration-ui`）
+
+- 基于 `d5975b3` 独立建分支 `feature/vd-calibration-ui`（未改动 `feature/vd-calibration`）；采用纯 Qt 6 Widgets + `QPainter` + Eigen 3.4 零新增依赖方案，强制浅色/白底主题（无深色入口）。
+- 未修改 `src/algo/`、`src/protocol/`、`src/core/`；所有安全门禁（出厂 MAG 禁写、动态 GYR 低速拦截、电机非 10 圈拒收、缺帧与时钟回跳拦截、无隐式直写）原样保留。
+- 新增 `Theme`、`BodyTopologyWidget`、`Plot2DWidget`、`Plot3DWidget`、`FigureGridWidget`、`ResultViewAdapter` 并接入 `PlaceholderCanvas` / `MainWindow` / `Workbench` / `NodeSelectionPanel` / `DataViewPanel` / `main.cpp`。
+- 常规 Release 与 `-DVD_OFFLINE_ONLY=ON` 离线 Release 均已完成构建、部署与全量 CTest（各 24/24 PASS），`--smoke-test` 与离屏回放全部通过。

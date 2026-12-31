@@ -28,6 +28,9 @@ class Workbench : public QObject {
     QString mode = "qua";
     std::shared_ptr<vd::Session> session;
     std::shared_ptr<vd::Analysis> analysis;
+    std::unique_ptr<vd::Selector> liveSelector;
+    QVector<Eigen::Vector3d> liveMagPoints;
+    QMap<int, int> nodeGrades;
     bool busy = false;
     QThread serial;
     vd::Device* connection = nullptr;
@@ -53,6 +56,7 @@ class Workbench : public QObject {
     void showSession();
     void showResults();
     void updatePlot();
+    void updateLiveCanvas(const vd::Progress& p);
     void run(std::function<void()> work, std::function<void()> finished);
     void exportData();
     void calculate(QString task);

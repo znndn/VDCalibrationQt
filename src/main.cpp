@@ -7,6 +7,7 @@
 
 #include "core/UiTypes.h"
 #include "ui/MainWindow.h"
+#include "ui/Theme.h"
 
 namespace {
 
@@ -53,7 +54,7 @@ int main(int argc, char* argv[]) {
         if(id>=0)app.setFont(QFont(QFontDatabase::applicationFontFamilies(id).value(0),9));
     }
 #endif
-    app.setStyle(QStringLiteral("Fusion"));
+    vd::ui::applyLightTheme(app);
     app.setApplicationName(QStringLiteral("VDCalibrationQt"));
     app.setOrganizationName(QStringLiteral("VirDyn"));
 

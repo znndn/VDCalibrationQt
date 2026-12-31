@@ -29,6 +29,18 @@ set(PROJECT_SOURCES
     src/main.cpp
     src/ui/Workbench.cpp
     src/core/UiTypes.h
+    src/ui/Theme.h
+    src/ui/Theme.cpp
+    src/ui/Plot2DWidget.h
+    src/ui/Plot2DWidget.cpp
+    src/ui/Plot3DWidget.h
+    src/ui/Plot3DWidget.cpp
+    src/ui/FigureGridWidget.h
+    src/ui/FigureGridWidget.cpp
+    src/ui/BodyTopologyWidget.h
+    src/ui/BodyTopologyWidget.cpp
+    src/ui/ResultViewAdapter.h
+    src/ui/ResultViewAdapter.cpp
     src/ui/PlaceholderCanvas.h
     src/ui/PlaceholderCanvas.cpp
     src/ui/DeviceConnectionPanel.h

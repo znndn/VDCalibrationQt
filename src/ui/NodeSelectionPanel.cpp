@@ -18,6 +18,15 @@ NodeSelectionPanel::NodeSelectionPanel(QWidget* parent)
 
     ui->axes1Placeholder->setPlaceholderText(QStringLiteral("等待节点数据"));
     setSuitType(vd::SuitType::VDSuitFull);
+    connect(ui->axes1Placeholder, &PlaceholderCanvas::nodeClicked, this, [this](int nodeId) {
+        for (int i = 0; i < ui->chooseNodeListWidget->count(); ++i) {
+            auto* item = ui->chooseNodeListWidget->item(i);
+            if (item->text().section(QLatin1Char(' '), 0, 0).toInt() == nodeId) {
+                item->setSelected(!item->isSelected());
+                break;
+            }
+        }
+    });
 
     connect(ui->chooseAllButton, &QPushButton::clicked, this, [this]() {
         selectAll();

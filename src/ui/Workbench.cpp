@@ -1,3 +1,4 @@
+#include "ui/ResultViewAdapter.h"
 #include "ui/Workbench.h"
 #include "algo/Diagnostics.h"
 #include "algo/Motion.h"
@@ -153,15 +154,32 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
     connect(ui.rotate3dAction, &QAction::toggled, ui.axes2Placeholder, &PlaceholderCanvas::rotate);
     connect(widget<QListWidget>("chooseNodeListWidget"), &QListWidget::itemSelectionChanged, this,
             [this] {
-                if (session && !busy)
-                    updatePlot();
+                if (session && analysis && !busy) {
+                    if (!recording && source == Source::Replay)
+                        showResults();
+                    else
+                        updatePlot();
+                }
             });
     for (auto key : {"haveMoCheck", "haveAdCheck"})
-        connect(widget<QCheckBox>(key), &QCheckBox::toggled, this, [this] { updatePlot(); });
-    connect(widget<QComboBox>("chooseDataMenu"), &QComboBox::currentIndexChanged, this,
-            [this] { updatePlot(); });
-    connect(widget<QLineEdit>("plotLenEdit"), &QLineEdit::editingFinished, this,
-            [this] { updatePlot(); });
+        connect(widget<QCheckBox>(key), &QCheckBox::toggled, this, [this] {
+            if (session && analysis && !recording && session->task == "view")
+                showResults();
+            else
+                updatePlot();
+        });
+    connect(widget<QComboBox>("chooseDataMenu"), &QComboBox::currentIndexChanged, this, [this] {
+        if (session && analysis && !recording && session->task == "view")
+            showResults();
+        else
+            updatePlot();
+    });
+    connect(widget<QLineEdit>("plotLenEdit"), &QLineEdit::editingFinished, this, [this] {
+        if (session && analysis && !recording && session->task == "view")
+            showResults();
+        else
+            updatePlot();
+    });
     log("未连接   可从“记录”打开会话或加载 ACC 示例");
 }
 Workbench::~Workbench() {
@@ -184,6 +202,11 @@ void Workbench::preview() {
     canApply = false;
     session.reset();
     analysis.reset();
+    liveSelector.reset();
+    liveMagPoints.clear();
+    nodeGrades.clear();
+    window.clearResultBundle();
+    window.setInfoState(QString());
     ui.showEdit->clear();
     ui.axes2Placeholder->setPlaceholderText("预览模式");
     ui.deviceConnectionPanel->setEnabled(true);
@@ -327,23 +350,109 @@ void Workbench::showResults() {
         text << summary(s, a);
     ui.showEdit->setPlainText(text.join("\n\n"));
     QString status = a.selection.message;
-    if (source == Source::Live && stop == 2)
+    QString infoKind;
+    if (source == Source::Live && stop == 2) {
         status = "已取消本次操作";
-    else if (!a.rejected.isEmpty())
+    } else if (!a.rejected.isEmpty()) {
         status = "部分或全部节点未通过，禁止下发";
-    else if (!a.lowSpeedRows.isEmpty())
+        infoKind = QStringLiteral("error");
+    } else if (!a.lowSpeedRows.isEmpty()) {
         status = "动态 GYR 选入低速数据，仅供诊断，禁止下发";
-    else if (!finished)
+        infoKind = QStringLiteral("error");
+    } else if (!finished) {
         status = "数据不完整，禁止下发";
-    else if (!detect.isEmpty() || s.task == "mag" || s.task == "repairMag" || s.task == "motor" ||
-             s.task == "angle" || status.isEmpty())
+        infoKind = QStringLiteral("error");
+    } else if (!detect.isEmpty() || s.task == "mag" || s.task == "repairMag" || s.task == "motor" ||
+               s.task == "angle" || status.isEmpty()) {
         status = "空闲中...";
-    ui.infoTextLabel->setText(status);
+        if (s.task == "mag")
+            infoKind = QStringLiteral("active");
+        else if (finished && s.task != "view")
+            infoKind = QStringLiteral("ok");
+    } else {
+        infoKind = QStringLiteral("ok");
+    }
+    window.setInfoState(status, infoKind);
+
+    vd::ui::DataViewOptions opts;
+    opts.dataMenuIndex = widget<QComboBox>("chooseDataMenu")->currentIndex();
+    opts.dataLabel = widget<QComboBox>("chooseDataMenu")->currentText();
+    opts.norm = widget<QCheckBox>("haveMoCheck")->isChecked();
+    opts.ad = widget<QCheckBox>("haveAdCheck")->isChecked();
+    opts.plotLen = std::max(1, widget<QLineEdit>("plotLenEdit")->text().toInt());
+
+    const auto bundle =
+        vd::ui::buildResultBundle(s, a, ids(), opts, source == Source::Replay);
+    nodeGrades = bundle.nodeGrades;
+    const bool showTabs =
+        !recording && (source == Source::Replay || !bundle.pages.isEmpty() || !bundle.paramRows.isEmpty());
+    window.setResultBundle(bundle, showTabs);
     updatePlot();
-    // 默认以 show_edit 的文字反馈为主。用户可通过原有切换按钮查看曲线。
+    // 默认以 show_edit + 内嵌结果图窗/量化表为主。用户可通过原有切换按钮全屏查看单图画布。
     window.setCalibrationCanvasVisible(
         s.task == "view" ||
         (!detect.isEmpty() && !widget<QAbstractButton>("noPlotRadio")->isChecked() && finished));
+}
+void Workbench::updateLiveCanvas(const Progress& p) {
+    if (!session)
+        return;
+    const QString& task = session->task;
+    const bool faceTask = task == "acc" || task.startsWith("gyr") || task == "repairAcc" ||
+                          task == "detectStatic";
+    const bool magTask = task == "mag" || task == "repairMag" || task == "detectDynamic";
+    if (liveSelector) {
+        try {
+            liveSelector->add(p.recent);
+        } catch (...) {
+        }
+    }
+    if (faceTask && liveSelector) {
+        const int initGoal = task == "repairAcc" ? 100 : (task == "detectStatic" ? 0 : 200);
+        if (p.initialized >= initGoal || task == "detectStatic") {
+            const auto& sel = liveSelector->result();
+            vd::ui::FaceGridSpec spec;
+            spec.goal = sel.goal;
+            spec.active = sel.active;
+            spec.faces = sel.faces;
+            spec.counts = QVector<int>(sel.counts.begin(), sel.counts.end());
+            spec.title = task == "acc"            ? QStringLiteral("力速度 24 面采集")
+                         : task == "repairAcc"    ? QStringLiteral("静态修复 6 面采集")
+                         : task == "detectStatic" ? QStringLiteral("静态性能 6 面采集")
+                                                  : QStringLiteral("角速度 %1 24 面采集")
+                                                        .arg(task.mid(3));
+            ui.axes2Placeholder->setFaceGrid(std::move(spec));
+            return;
+        }
+    }
+    if (magTask && !p.recent.rows.empty()) {
+        for (const auto& r : p.recent.rows) {
+            if (r.samples.empty())
+                continue;
+            const auto& v = r.samples.front();
+            liveMagPoints.push_back(Eigen::Vector3d(v[6], v[7], v[8]));
+        }
+        if (liveMagPoints.size() > 5000)
+            liveMagPoints.erase(liveMagPoints.begin(),
+                                liveMagPoints.begin() + (liveMagPoints.size() - 5000));
+        vd::ui::Plot3DSpec spec;
+        spec.title = task == "detectDynamic" ? QStringLiteral("动态磁检三维采样 · %1").arg(p.message)
+                                             : QStringLiteral("磁感应三维采集 · %1").arg(p.message);
+        spec.xLabel = QStringLiteral("X (G)");
+        spec.yLabel = QStringLiteral("Y (G)");
+        spec.zLabel = QStringLiteral("Z (G)");
+        vd::ui::Series3D ser;
+        ser.name = QStringLiteral("实时磁场点云");
+        ser.color = QColor(0x00, 0x72, 0xBD);
+        ser.drawLines = false;
+        ser.drawMarkers = false;
+        ser.filledDots = true;
+        ser.markerSize = 2.8;
+        ser.points = liveMagPoints;
+        spec.series.push_back(std::move(ser));
+        ui.axes2Placeholder->setPlot3D(std::move(spec));
+        return;
+    }
+    updatePlot();
 }
 void Workbench::updatePlot() {
     if (!session || !analysis)
@@ -353,7 +462,8 @@ void Workbench::updatePlot() {
     for (auto& b : session->batches)
         if (!b.rows.empty())
             mask |= b.rows.back().present;
-    widget<PlaceholderCanvas>("axes1Placeholder")->topology(session->model, mask, selected);
+    widget<PlaceholderCanvas>("axes1Placeholder")
+        ->topology(session->model, mask, selected, nodeGrades);
     int id = -1;
     for (int node : selected)
         if (session->nodes.contains(node)) {
@@ -365,7 +475,9 @@ void Workbench::updatePlot() {
         plot->setPlaceholderText("请选择记录中的节点");
         return;
     }
-    if (window.m_viewState == ViewState::Calibration) {
+    if (window.m_viewState == ViewState::Calibration || !analysis->results.empty() ||
+        (!recording && (session->task == "basic" || session->task.startsWith("detect") ||
+                        session->task == "motor" || session->task == "angle"))) {
         if (analysis->rejected.contains(id)) {
             plot->setPlaceholderText(analysis->rejected.value(id));
             return;
@@ -374,62 +486,66 @@ void Workbench::updatePlot() {
             if (n.id == id) {
                 auto& f = n.fit;
                 QList<double> before, after, target;
-                for (int k = 0; k < f.input.rows(); k += std::max(1, int(f.input.rows() / 3000))) {
+                for (int k = 0; k < f.input.rows(); ++k) {
                     before << f.input.row(k).norm();
                     after << f.corrected.row(k).norm();
-                    target << f.targets[k];
+                    if (k < f.targets.size())
+                        target << f.targets[k];
                 }
-                plot->plot(QString("节点 %1    %2 模长    RMSE  %3 → %4")
-                               .arg(id)
-                               .arg(session->task.toUpper())
-                               .arg(f.rmse(false), 0, 'g', 5)
-                               .arg(f.rmse(true), 0, 'g', 5),
-                           {"校准前", "校准后", "目标"}, {before, after, target});
+                vd::ui::Plot2DSpec spec;
+                spec.title = QStringLiteral("节点 %1    %2 模长    RMSE  %3 → %4")
+                                 .arg(id)
+                                 .arg(session->task.toUpper())
+                                 .arg(f.rmse(false), 0, 'g', 5)
+                                 .arg(f.rmse(true), 0, 'g', 5);
+                spec.xLabel = QStringLiteral("入选采样序号");
+                spec.yLabel = session->task.contains("acc", Qt::CaseInsensitive) ? QStringLiteral("m/s²")
+                              : session->task.contains("mag", Qt::CaseInsensitive) ? QStringLiteral("G")
+                                                                                    : QStringLiteral("rad/s");
+                vd::ui::Series2D sb, sa;
+                sb.name = QStringLiteral("校准前");
+                sb.y = QVector<double>(before.begin(), before.end());
+                sb.color = QColor(0x00, 0x72, 0xBD);
+                sb.markers = sb.y.size() <= 180;
+                sa.name = QStringLiteral("校准后");
+                sa.y = QVector<double>(after.begin(), after.end());
+                sa.color = QColor(0xD9, 0x53, 0x19);
+                sa.markers = sa.y.size() <= 180;
+                spec.series = {sb, sa};
+                if (!target.isEmpty() && session->task != "static" && session->task != "repairGyr") {
+                    vd::ui::Series2D st;
+                    st.name = QStringLiteral("目标");
+                    st.y = QVector<double>(target.begin(), target.end());
+                    st.color = QColor(0xED, 0xB1, 0x20);
+                    st.penStyle = Qt::DashLine;
+                    spec.series.push_back(std::move(st));
+                }
+                plot->setPlot2D(std::move(spec));
                 return;
             }
-    }
-    int type = widget<QComboBox>("chooseDataMenu")->currentIndex();
-    if (type >= 3 && session->width < 15) {
-        plot->setPlaceholderText("本记录没有四元数或时间列");
-        return;
-    }
-    int offset = type == 4   ? 9
-                 : type == 3 ? 11
-                             : type * 3,
-        count = type == 4   ? 2
-                : type == 3 ? 4
-                            : 3;
-    bool norm = widget<QCheckBox>("haveMoCheck")->isChecked() && type != 4;
-    bool ad = widget<QCheckBox>("haveAdCheck")->isChecked() && type < 3;
-    QStringList names = type == 4   ? QStringList{"主机 s", "传感器 s"}
-                        : type == 3 ? QStringList{"w", "x", "y", "z"}
-                                    : QStringList{"x", "y", "z"};
-    const double scales[] = {9.8 * 8 / 32768, .07 * std::numbers::pi / 180, 8. / 32768};
-    QList<QList<double>> data(norm ? 1 : count);
-    qsizetype total = session->size(),
-              start =
-                  std::max<qsizetype>(0, total - widget<QLineEdit>("plotLenEdit")->text().toInt()),
-              k = 0;
-    auto pos = session->nodes.indexOf(id);
-    for (auto& b : session->batches)
-        for (auto& r : b.rows) {
-            if (k++ < start || (k - start) % std::max<qsizetype>(1, (total - start) / 3000))
-                continue;
-            double ss = 0;
-            for (int j = 0; j < count; ++j) {
-                double v = r.samples[pos][offset + j] / (ad ? scales[type] : 1);
-                ss += v * v;
-                if (!norm)
-                    data[j] << v;
+        if (!recording && session->task != "view") {
+            vd::ui::DataViewOptions opts;
+            opts.dataMenuIndex = widget<QComboBox>("chooseDataMenu")->currentIndex();
+            opts.dataLabel = widget<QComboBox>("chooseDataMenu")->currentText();
+            const auto b =
+                vd::ui::buildResultBundle(*session, *analysis, {id}, opts, source == Source::Replay);
+            if (!b.pages.isEmpty() && !b.pages.front().items.isEmpty()) {
+                const auto& first = b.pages.front().items.front();
+                if (first.kind == vd::ui::FigureItem::Kind::Plot3D)
+                    plot->setPlot3D(first.spec3D);
+                else
+                    plot->setPlot2D(first.spec2D);
+                return;
             }
-            if (norm)
-                data[0] << std::sqrt(ss);
         }
-    plot->plot(QString("节点 %1    %2    %3")
-                   .arg(id)
-                   .arg(widget<QComboBox>("chooseDataMenu")->currentText())
-                   .arg(ad ? "AD" : ""),
-               norm ? QStringList{"模值"} : names, std::move(data));
+    }
+    vd::ui::DataViewOptions opts;
+    opts.dataMenuIndex = widget<QComboBox>("chooseDataMenu")->currentIndex();
+    opts.dataLabel = widget<QComboBox>("chooseDataMenu")->currentText();
+    opts.norm = widget<QCheckBox>("haveMoCheck")->isChecked();
+    opts.ad = widget<QCheckBox>("haveAdCheck")->isChecked();
+    opts.plotLen = std::max(1, widget<QLineEdit>("plotLenEdit")->text().toInt());
+    plot->setPlot2D(vd::ui::buildLiveNodePlot(*session, id, opts));
 }
 void Workbench::exportData() {
     if (!session || !analysis ||
@@ -620,6 +736,7 @@ void Workbench::connectDevice() {
                 widget<QComboBox>("chooseSuitTypeMenu")->setEnabled(false);
                 widget<QComboBox>("comMenu")->setEnabled(false);
                 ui.infoTextLabel->setText("连接成功！");
+                window.setInfoState("连接成功！", QStringLiteral("ok"));
                 window.setCalibrationCanvasVisible(false);
                 ui.menubar->actions().first()->setEnabled(false);
                 log("连接成功");
@@ -638,6 +755,10 @@ void Workbench::disconnectDevice() {
         source = Source::None;
         session.reset();
         analysis.reset();
+        liveSelector.reset();
+        liveMagPoints.clear();
+        nodeGrades.clear();
+        window.clearResultBundle();
         segments = {};
         baseline = {};
         device = {};
@@ -651,7 +772,7 @@ void Workbench::disconnectDevice() {
         widget<QComboBox>("comMenu")->setEnabled(true);
         window.setWindowTitle("VDCalibrationQt    未连接");
         ui.showEdit->clear();
-        ui.infoTextLabel->clear();
+        window.setInfoState(QString());
         log("会话已关闭");
     };
     if (source == Source::Live)
@@ -692,7 +813,9 @@ void Workbench::loadBackup() {
                 }
             }
             ui.showEdit->setPlainText(text);
-            ui.infoTextLabel->clear();
+            nodeGrades.clear();
+            window.clearResultBundle();
+            window.setInfoState(QString());
             window.setCalibrationCanvasVisible(false);
             log(QString("已验证 %1 个节点的备份   ").arg(b->values.size()) + path);
         });
@@ -759,10 +882,17 @@ void Workbench::start(QString task) {
     auto result = std::make_shared<Analysis>();
     session = display;
     analysis = std::make_shared<Analysis>();
+    liveSelector = std::make_unique<Selector>(meta);
+    liveMagPoints.clear();
+    nodeGrades.clear();
+    window.clearResultBundle();
     window.statusBar()->showMessage("自动录制   " + path);
     const bool view = task == "view";
-    window.setCalibrationCanvasVisible(view);
-    ui.infoTextLabel->clear();
+    const bool showLiveCanvas = view || task == "acc" || task.startsWith("gyr") || task == "static" ||
+                                task == "mag" || task == "motor" || task.startsWith("repair") ||
+                                task == "detectDynamic";
+    window.setCalibrationCanvasVisible(showLiveCanvas);
+    window.setInfoState(QString(), QStringLiteral("active"));
     ui.showEdit->clear();
     if (task == "basic") {
         log("开始检测设备");
@@ -821,7 +951,7 @@ void Workbench::start(QString task) {
                         .arg(p.backlog)
                         .arg(p.ms, 0, 'f', 2));
                 if (!paused && ui.axes2Placeholder->isVisible())
-                    updatePlot();
+                    updateLiveCanvas(p);
             },
             Qt::QueuedConnection);
     };

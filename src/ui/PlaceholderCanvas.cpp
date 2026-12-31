@@ -1,155 +1,269 @@
 #include "ui/PlaceholderCanvas.h"
-#include "core/Session.h"
-#include <QMouseEvent>
+#include "ui/BodyTopologyWidget.h"
+#include "ui/Theme.h"
+
 #include <QPainter>
 #include <QPainterPath>
-#include <cmath>
+
+namespace {
+
+class TextOrWelcomeWidget : public QWidget {
+  public:
+    explicit TextOrWelcomeWidget(QWidget* parent = nullptr) : QWidget(parent) {
+        setAutoFillBackground(true);
+    }
+    void setContent(const QString& text, bool welcome) {
+        m_text = text;
+        m_welcome = welcome;
+        update();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const auto& pal = vd::ui::plotPalette();
+        p.fillRect(rect(), pal.background);
+
+        if (!m_welcome) {
+            p.setPen(pal.mutedText);
+            QFont f = p.font();
+            f.setPointSize(10);
+            p.setFont(f);
+            p.drawText(rect().adjusted(16, 16, -16, -16), Qt::AlignCenter | Qt::TextWordWrap,
+                       m_text);
+            return;
+        }
+
+        // Subtle engineering grid backdrop on crisp white canvas
+        p.setPen(QPen(QColor(0xF0, 0xF3, 0xF7), 1.0));
+        for (int x = 0; x < width(); x += 36)
+            p.drawLine(x, 0, x, height());
+        for (int y = 0; y < height(); y += 36)
+            p.drawLine(0, y, width(), y);
+
+        const QPointF c(width() * 0.5, height() * 0.44);
+        const double cardW = std::min(560.0, width() - 48.0);
+        const double cardH = 260.0;
+        const QRectF card(c.x() - cardW * 0.5, c.y() - cardH * 0.5, cardW, cardH);
+
+        p.setPen(QPen(QColor(0xD0, 0xD7, 0xE2), 1.2));
+        p.setBrush(QColor(0xFA, 0xFC, 0xFF));
+        p.drawRoundedRect(card, 8, 8);
+
+        // Minimal geometric emblem (3-axis sphere icon)
+        const QPointF ec(c.x(), card.top() + 50);
+        p.setPen(QPen(QColor(0x00, 0x72, 0xBD), 2.0));
+        p.setBrush(QColor(0xE8, 0xF3, 0xFC));
+        p.drawEllipse(ec, 24, 24);
+        p.drawArc(QRectF(ec.x() - 24, ec.y() - 9, 48, 18), 0, 360 * 16);
+        p.setPen(QPen(QColor(0xD9, 0x53, 0x19), 2.0));
+        p.drawLine(ec, ec + QPointF(16, -10));
+        p.setPen(QPen(QColor(0x1F, 0xA3, 0x4A), 2.0));
+        p.drawLine(ec, ec + QPointF(0, -18));
+
+        QFont tf = p.font();
+        tf.setPointSize(16);
+        tf.setBold(true);
+        p.setFont(tf);
+        p.setPen(QColor(0x00, 0x3B, 0x8E));
+        p.drawText(QRectF(card.left() + 20, card.top() + 86, card.width() - 40, 32),
+                   Qt::AlignCenter, QStringLiteral("VDCalibrationQt"));
+
+        QFont sf = p.font();
+        sf.setPointSize(10);
+        sf.setBold(false);
+        p.setFont(sf);
+        p.setPen(QColor(0x33, 0x33, 0x33));
+        p.drawText(QRectF(card.left() + 24, card.top() + 122, card.width() - 48, 24),
+                   Qt::AlignCenter, QStringLiteral("动捕传感器出厂校准与离线复算桌面平台"));
+
+        p.setPen(QColor(0xD8, 0xDE, 0xE6));
+        p.drawLine(QPointF(card.left() + 44, card.top() + 158),
+                   QPointF(card.right() - 44, card.top() + 158));
+
+        p.setPen(QColor(0x4A, 0x55, 0x68));
+        p.drawText(QRectF(card.left() + 30, card.top() + 170, card.width() - 60, 74),
+                   Qt::AlignCenter | Qt::TextWordWrap,
+                   m_text.isEmpty()
+                       ? QStringLiteral("• 实机操作：在左侧选择机型与串口，搜索并连接设备\n"
+                                        "• 离线复算：点击工具栏“打开记录…”打开 *.vdr 会话\n"
+                                        "• 快速体验：点击工具栏“ACC 示例”查看完整图组与门禁")
+                       : m_text);
+    }
+
+  private:
+    QString m_text;
+    bool m_welcome = false;
+};
+
+} // namespace
+
 PlaceholderCanvas::PlaceholderCanvas(QWidget* parent) : PlaceholderCanvas(QString(), parent) {}
+
 PlaceholderCanvas::PlaceholderCanvas(const QString& text, QWidget* parent)
-    : QFrame(parent), label(text) {
-    setFrameStyle(QFrame::StyledPanel | QFrame::Sunken);
+    : QFrame(parent), m_label(text) {
+    setFrameStyle(QFrame::StyledPanel | QFrame::Plain);
     setAutoFillBackground(true);
     setBackgroundRole(QPalette::Base);
     setMinimumSize(100, 90);
+    ensureStacked();
+    static_cast<TextOrWelcomeWidget*>(m_textPage)->setContent(m_label, false);
 }
+
+void PlaceholderCanvas::ensureStacked() {
+    if (m_stack)
+        return;
+    m_stack = new QStackedLayout(this);
+    m_stack->setContentsMargins(0, 0, 0, 0);
+    m_textPage = new TextOrWelcomeWidget(this);
+    m_topology = new vd::ui::BodyTopologyWidget(this);
+    m_plot2D = new vd::ui::Plot2DWidget(this);
+    m_plot3D = new vd::ui::Plot3DWidget(this);
+    m_stack->addWidget(m_textPage);
+    m_stack->addWidget(m_topology);
+    m_stack->addWidget(m_plot2D);
+    m_stack->addWidget(m_plot3D);
+    connect(m_topology, &vd::ui::BodyTopologyWidget::nodeClicked, this,
+            &PlaceholderCanvas::nodeClicked);
+}
+
+void PlaceholderCanvas::updateActiveLayer() {
+    switch (m_layer) {
+    case Layer::Text:
+    case Layer::Welcome:
+        m_stack->setCurrentWidget(m_textPage);
+        break;
+    case Layer::Topology:
+        m_stack->setCurrentWidget(m_topology);
+        break;
+    case Layer::Plot2D:
+        m_stack->setCurrentWidget(m_plot2D);
+        break;
+    case Layer::Plot3D:
+        m_stack->setCurrentWidget(m_plot3D);
+        break;
+    }
+}
+
 void PlaceholderCanvas::setPlaceholderText(const QString& text) {
-    label = text;
-    suit = -1;
-    data.clear();
-    update();
+    m_label = text;
+    m_has2D = false;
+    m_has3D = false;
+    m_layer = Layer::Text;
+    static_cast<TextOrWelcomeWidget*>(m_textPage)->setContent(m_label, false);
+    updateActiveLayer();
 }
+
+void PlaceholderCanvas::setWelcomeMode(bool enabled) {
+    m_layer = enabled ? Layer::Welcome : Layer::Text;
+    static_cast<TextOrWelcomeWidget*>(m_textPage)->setContent(m_label, enabled);
+    updateActiveLayer();
+}
+
+bool PlaceholderCanvas::hasData() const {
+    if (m_layer == Layer::Plot2D)
+        return m_plot2D->hasData();
+    if (m_layer == Layer::Plot3D)
+        return m_plot3D->hasData();
+    return m_has2D || m_has3D;
+}
+
 void PlaceholderCanvas::plot(QString title, QStringList names, QList<QList<double>> values) {
-    setPlaceholderText(title);
-    legends = names;
-    data = std::move(values);
+    m_label = title;
+    vd::ui::Plot2DSpec spec;
+    spec.title = title;
+    const auto& pal = vd::ui::plotPalette();
+    for (int i = 0; i < values.size(); ++i) {
+        vd::ui::Series2D s;
+        s.name = i < names.size() ? names.at(i) : QStringLiteral("序列 %1").arg(i + 1);
+        s.y = QVector<double>(values.at(i).begin(), values.at(i).end());
+        s.color = pal.seriesColor(i);
+        s.markers = s.y.size() <= 180;
+        spec.series.push_back(std::move(s));
+    }
+    m_last2D = spec;
+    m_has2D = !values.isEmpty() && !values.front().isEmpty();
+
+    // If 3-axis data is passed, also prepare a 3D scatter/trajectory view for rotate3d toggle.
+    m_has3D = false;
+    if (values.size() >= 3 && !values.at(0).isEmpty()) {
+        const auto n = values.at(0).size();
+        if (values.at(1).size() == n && values.at(2).size() == n) {
+            vd::ui::Plot3DSpec s3;
+            s3.title = title;
+            vd::ui::Series3D ser;
+            ser.name = QStringLiteral("三维轨迹");
+            ser.color = pal.seriesColor(0);
+            ser.drawLines = true;
+            ser.drawMarkers = true;
+            ser.points.reserve(n);
+            for (qsizetype k = 0; k < n; ++k)
+                ser.points.push_back({values.at(0).at(k), values.at(1).at(k), values.at(2).at(k)});
+            s3.series.push_back(std::move(ser));
+            m_last3D = std::move(s3);
+            m_has3D = true;
+        }
+    }
+
+    if (m_spatial && m_has3D) {
+        m_plot3D->setSpec(m_last3D);
+        m_plot3D->setRotateEnabled(true);
+        m_layer = Layer::Plot3D;
+    } else {
+        m_plot2D->setSpec(m_last2D);
+        m_layer = Layer::Plot2D;
+    }
+    updateActiveLayer();
 }
-void PlaceholderCanvas::topology(vd::SuitType model, quint32 online, QList<int> selected) {
-    suit = int(model);
-    mask = online;
-    selection = selected;
-    update();
+
+void PlaceholderCanvas::setPlot2D(vd::ui::Plot2DSpec spec) {
+    m_label = spec.title;
+    m_last2D = std::move(spec);
+    m_has2D = true;
+    m_plot2D->setSpec(m_last2D);
+    m_layer = Layer::Plot2D;
+    updateActiveLayer();
 }
-void PlaceholderCanvas::mousePressEvent(QMouseEvent* e) { last = e->pos(); }
-void PlaceholderCanvas::mouseMoveEvent(QMouseEvent* e) {
-    if (spatial) {
-        yaw += (e->pos().x() - last.x()) * .01;
-        pitch += (e->pos().y() - last.y()) * .01;
-        last = e->pos();
-        update();
+
+void PlaceholderCanvas::setPlot3D(vd::ui::Plot3DSpec spec) {
+    m_label = spec.title;
+    m_last3D = std::move(spec);
+    m_has3D = true;
+    m_plot3D->setSpec(m_last3D);
+    m_plot3D->setRotateEnabled(true);
+    m_layer = Layer::Plot3D;
+    updateActiveLayer();
+}
+
+void PlaceholderCanvas::setFaceGrid(vd::ui::FaceGridSpec spec) {
+    m_label = spec.title;
+    m_has2D = true;
+    m_has3D = false;
+    m_plot2D->setFaceGrid(std::move(spec));
+    m_layer = Layer::Plot2D;
+    updateActiveLayer();
+}
+
+void PlaceholderCanvas::topology(vd::SuitType model, quint32 online, QList<int> selected,
+                                 const QMap<int, int>& grades) {
+    m_topology->setTopology(model, online, selected, grades);
+    m_layer = Layer::Topology;
+    updateActiveLayer();
+}
+
+void PlaceholderCanvas::rotate(bool enabled) {
+    m_spatial = enabled;
+    m_plot3D->setRotateEnabled(enabled);
+    if (enabled && m_has3D && m_layer == Layer::Plot2D && !m_plot2D->isFaceGrid()) {
+        m_plot3D->setSpec(m_last3D);
+        m_layer = Layer::Plot3D;
+        updateActiveLayer();
+    } else if (!enabled && m_has2D && m_layer == Layer::Plot3D) {
+        m_plot2D->setSpec(m_last2D);
+        m_layer = Layer::Plot2D;
+        updateActiveLayer();
     }
 }
-void PlaceholderCanvas::paintEvent(QPaintEvent* e) {
-    QFrame::paintEvent(e);
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    auto ink = palette().color(QPalette::Text), grid = palette().color(QPalette::Mid);
-    p.setPen(ink);
-    if (suit == 0 || (suit >= 2 && suit <= 4)) {
-        const auto model = vd::SuitType(suit);
-        auto point = [&](int x, int y) {
-            return QPointF(12 + (width() - 24) * x / 100., 12 + (height() - 38) * y / 100.);
-        };
-        QList<QPointF> pos;
-        if (suit == 3) {
-            pos = {point(22, 45), point(78, 45)};
-        } else
-            pos = {point(50, 49), point(50, 26), point(50, 4),  point(30, 30), point(20, 43),
-                   point(15, 59), point(70, 30), point(80, 43), point(85, 59), point(37, 62),
-                   point(35, 78), point(31, 98), point(63, 62), point(65, 78), point(69, 98),
-                   point(40, 22), point(60, 22)};
-        QList<int> parent =
-            suit == 3 ? QList<int>{-1, -1}
-                      : QList<int>{1, 2, -1, 15, 3, 4, 16, 6, 7, 0, 9, 10, 0, 12, 13, 1, 1};
-        for (bool left : {false, true}) {
-            auto ids = vd::hand(model, left);
-            for (int i = 1; i < ids.size(); ++i) {
-                pos << point((left ? 100 : 0) + (left ? -1 : 1) * (3 + (i - 1) % 4 * 7),
-                             suit == 3 ? 12 + ((i - 1) / 4) * 60 : 68 + ((i - 1) / 4) * 10);
-                parent << ids.front();
-            }
-        }
-        p.setPen(QPen(grid, 2));
-        for (int i = 0; i < pos.size(); ++i)
-            if (parent[i] >= 0)
-                p.drawLine(pos[i], pos[parent[i]]);
-        auto font = p.font();
-        font.setPixelSize(10);
-        p.setFont(font);
-        for (int i = 0; i < pos.size(); ++i) {
-            p.setPen(QPen(selection.contains(i) ? palette().color(QPalette::Highlight) : grid,
-                          selection.contains(i) ? 2 : 1));
-            p.setBrush(mask & (1u << i) ? QColor("#187954") : palette().color(QPalette::Base));
-            p.drawEllipse(pos[i], 8, 8);
-            p.setPen(mask & (1u << i) ? Qt::white : ink);
-            p.drawText(QRectF(pos[i] - QPointF(10, 9), QSizeF(20, 18)), Qt::AlignCenter,
-                       QString::number(i));
-        }
-        return;
-    }
-    if (!hasData()) {
-        p.drawText(rect().adjusted(8, 8, -8, -8), Qt::AlignCenter | Qt::TextWordWrap, label);
-        return;
-    }
-    QRect area = rect().adjusted(75, 54, -25, -36);
-    if (area.width() < 30 || area.height() < 30)
-        return;
-    p.drawText(15, 23, label);
-    QColor colors[] = {QColor("#347fcb"), QColor("#d77716"), QColor("#109269"), QColor("#ab5fa5")};
-    int left = 15;
-    for (int i = 0; i < legends.size(); ++i) {
-        p.setPen(QPen(colors[i % 4], 3));
-        p.drawLine(left, 39, left + 18, 39);
-        p.setPen(ink);
-        p.drawText(left + 24, 44, legends[i]);
-        left += 45 + p.fontMetrics().horizontalAdvance(legends[i]);
-    }
-    double low = data[0][0], high = low;
-    for (auto& line : data)
-        for (double value : line) {
-            low = std::min(low, value);
-            high = std::max(high, value);
-        }
-    if (high - low < 1e-12) {
-        high += 1;
-        low -= 1;
-    }
-    int n = int(data[0].size());
-    if (spatial && data.size() >= 3) {
-        double scale =
-            .34 * std::min(area.width(), area.height()) / std::max(std::abs(low), std::abs(high));
-        p.setPen(QPen(colors[0], 3));
-        for (int i = 0; i < n; ++i) {
-            double x = data[0][i], y = data[1][i], z = data[2][i];
-            p.drawPoint(area.center() +
-                        QPointF((x * std::cos(yaw) - y * std::sin(yaw)) * scale,
-                                -(z * std::cos(pitch) +
-                                  (x * std::sin(yaw) + y * std::cos(yaw)) * std::sin(pitch)) *
-                                    scale));
-        }
-        return;
-    }
-    for (int i = 0; i <= 4; ++i) {
-        int y = area.bottom() - area.height() * i / 4;
-        p.setPen(QPen(grid, 1, Qt::DotLine));
-        p.drawLine(area.left(), y, area.right(), y);
-        p.setPen(ink);
-        p.drawText(0, y - 12, area.left() - 7, 24, Qt::AlignVCenter | Qt::AlignRight,
-                   QString::number(low + (high - low) * i / 4, 'g', 5));
-    }
-    for (int i = 0; i < data.size(); ++i) {
-        QPainterPath path;
-        int j = 0;
-        for (double v : data[i]) {
-            QPointF pt(area.left() + j * area.width() / double(std::max(n - 1, 1)),
-                       area.bottom() - (v - low) * area.height() / (high - low));
-            if (j++)
-                path.lineTo(pt);
-            else
-                path.moveTo(pt);
-        }
-        p.setPen(QPen(colors[i % 4], 1.5));
-        p.drawPath(path);
-    }
-    p.setPen(ink);
-    p.drawText(area.left(), height() - 10, QString("显示 %1 个采样点").arg(n));
-}
+
+void PlaceholderCanvas::paintEvent(QPaintEvent* event) { QFrame::paintEvent(event); }

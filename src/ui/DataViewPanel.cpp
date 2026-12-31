@@ -1,10 +1,7 @@
 #include "ui/DataViewPanel.h"
 
-#include <QApplication>
 #include <QFont>
 #include <QIntValidator>
-#include <QPalette>
-#include <QStyleHints>
 
 #include "ui_DataViewPanel.h"
 
@@ -31,13 +28,6 @@ DataViewPanel::DataViewPanel(QWidget* parent)
 
     ui->plotLenEdit->setValidator(new QIntValidator(1, 1000000, ui->plotLenEdit));
 
-    const bool isDark =
-        (qApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark) ||
-        (qApp->palette().color(QPalette::Window).lightness() < 128);
-    QPalette warnPal = ui->lenWarningLabel->palette();
-    warnPal.setColor(QPalette::WindowText,
-                     isDark ? QColor(0xFF, 0x6B, 0x6B) : QColor(0xCC, 0x00, 0x00));
-    ui->lenWarningLabel->setPalette(warnPal);
     QFont warnFont = ui->lenWarningLabel->font();
     warnFont.setBold(true);
     ui->lenWarningLabel->setFont(warnFont);
