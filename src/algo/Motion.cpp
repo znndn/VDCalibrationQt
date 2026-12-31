@@ -341,8 +341,9 @@ static bool missingOnlyAtStartup(const Session& s, const Selection& selected) {
     return true;
 }
 
+enum class JointMode { Calibration, StartupAudit, ClockAudit };
 static Analysis fitSegments(const GyroSegments& sources, bool time,
-                            const std::array<double, 3>& speed, bool auditStart) {
+                            const std::array<double, 3>& speed, JointMode mode) {
     Analysis a;
     std::array<Selection, 4> selections;
     const auto& base = validateSegments(sources);
@@ -354,7 +355,7 @@ static Analysis fitSegments(const GyroSegments& sources, bool time,
             selected = selectSamples(*s);
             require(selected.done, "所选档位未完成");
             if (selected.missing) {
-                require(auditStart && missingOnlyAtStartup(*s, selected),
+                require(mode == JointMode::StartupAudit && missingOnlyAtStartup(*s, selected),
                         "所选档位存在缺节点或缺帧");
                 a.selection.missing += selected.missing;
                 a.warnings << QString("%1 起始 %2 行缺节点，保留原始整段，仅供 MATLAB 对照")
@@ -369,12 +370,19 @@ static Analysis fitSegments(const GyroSegments& sources, bool time,
             a.selection.mask.insert(a.selection.mask.end(), selected.mask.begin(),
                                     selected.mask.end());
         }
-    require(clockErrors.isEmpty(), "时间比例计算已停止，请核对各档的时钟回绕：\n" +
-                                       clockErrors.join('\n'));
+    if (mode == JointMode::ClockAudit) {
+        require(time, "时间倒退对照需要启用 --time");
+        require(!a.wireReplay, "时间倒退对照只接受原始分段");
+        require(!clockErrors.isEmpty(), "入选样本时间连续，请使用常规联合校准");
+        a.clockDiagnostic = true;
+    } else {
+        require(clockErrors.isEmpty(), "时间比例计算已停止，请核对各档的时钟回绕：\n" +
+                                           clockErrors.join('\n'));
+    }
     a.selection.done = true;
     for (int id : base.nodes) {
         GyroData data;
-        data.time = time;
+        data.time = time && !a.clockDiagnostic;
         data.measured = speed;
         for (int j = 0; j < 4; ++j)
             if (auto s = sources[j]) {
@@ -385,19 +393,29 @@ static Analysis fitSegments(const GyroSegments& sources, bool time,
                 x.conservativeResize(x.rows(), 5);
                 x.rightCols(2) = samples(*s, selections[j], id, 9, 2);
             }
-        a.results.push_back({id, gyro(data)});
+        auto fit = gyro(data);
+        if (a.clockDiagnostic)
+            fit.rate = timeScale(data.relativeTimes());
+        a.results.push_back({id, std::move(fit)});
     }
     return a;
 }
 Analysis combineGyro(const GyroSegments& sources, bool time, const std::array<double, 3>& speed) {
-    return fitSegments(sources, time, speed, false);
+    return fitSegments(sources, time, speed, JointMode::Calibration);
 }
 Analysis auditFullStart(const Session& joined) {
     require(joined.model == SuitType::VDSuitFull, "仅适用于 Full 原始分段");
     auto result = fitSegments(splitGyro(joined), joined.options["time"].toBool(),
-                              joinedSpeeds(joined), true);
+                              joinedSpeeds(joined), JointMode::StartupAudit);
     require(result.selection.missing && result.lowSpeedRows.empty() && !result.wireReplay,
             "只核对开头缺节点且无低速的原始记录");
     return result;
+}
+Analysis auditFullClock(const Session& joined) {
+    require(joined.model == SuitType::VDSuitFull, "仅适用于 Full 原始分段");
+    // A stopped motor and a clock jump can coexist. Keep both diagnostics and the
+    // original selection. Neither condition can produce a usable calibration.
+    return fitSegments(splitGyro(joined), joined.options["time"].toBool(),
+                       joinedSpeeds(joined), JointMode::ClockAudit);
 }
 } // namespace vd

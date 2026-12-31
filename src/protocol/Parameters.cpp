@@ -144,6 +144,7 @@ ValuesById Group::decode(const Bytes& raw, const Bytes& time) const {
     return values;
 }
 ValuesById merge(const ValuesById& base, const Analysis& a, const QString& task, bool adjustTime) {
+    require(!a.clockDiagnostic, "时间倒退的诊断结果不能合并写入");
     require(!a.wireReplay, "重新解码的诊断段不能合并写入");
     require(!a.selection.missing, "缺少节点或帧，不能合并写入");
     require(a.rejected.isEmpty(), "存在无效节点，不允许合并部分结果");

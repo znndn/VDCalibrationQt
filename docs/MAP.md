@@ -22,7 +22,7 @@ Protocol 的 Parser、Decoder、Device 负责分帧、分组、连接和采集�
 
 `src/core/DeviceLayout.h` 集中定义可寻址校准组、左右掌、手指范围和通信端点。Full 用 17 个组和 10 个指端，共 27 个节点。连接前检查机型是否已登记。新增机型需保留旧记录的机型编号，并核对协议分帧、时钟、参数分组、MAT 和回放测试。当前布局最多支持 31 个节点，超过此范围时需同时扩展掩码和记录格式。登记布局本身不表示设备已适配。
 
-`scripts/reference.ps1 -FullStream` 核对接收字节与 MATLAB 解码。`scripts/compare.ps1 -FullStartup` 对照整段保留的初始化缺节点记录。`vdtool replay-full-wire` 只重建可核验的诊断副本。正式联合仍使用 `combine`。详见[复现命令](evidence/full-laptop-20261231.md)。
+`scripts/reference.ps1 -FullStream` 核对接收字节与 MATLAB 解码。`scripts/compare.ps1 -FullStartup` 对照整段保留的初始化缺节点记录。手指时间倒退的记录使用 `-FullClock` 核对原版时间比例。`vdtool replay-full-wire` 只重建可核验的诊断副本。正式联合仍使用 `combine`。详见[复现命令](evidence/full-laptop-20261231.md)。
 
 ## 界面与实机断点
 

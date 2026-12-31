@@ -27,6 +27,8 @@ GyroSegments splitGyro(const Session& s);
 Analysis replayGyro(const Session& s);
 // Compare a Full recording with delayed sensors without making a usable calibration.
 Analysis auditFullStart(const Session& joined);
+// Reproduce the original time fit for a Full recording with selected clock jumps.
+Analysis auditFullClock(const Session& joined);
 Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, bool time,
                      const std::array<double, 3>& speed);
 } // namespace vd

@@ -1,5 +1,8 @@
 #include "algo/Motion.h"
 #include "core/Fixtures.h"
+#include "core/Legacy.h"
+#include "core/Report.h"
+#include "protocol/Parameters.h"
 #include <QJsonArray>
 #include <QTemporaryDir>
 #include <iostream>
@@ -169,6 +172,50 @@ static void verifyClockChecks() {
     reject([&] { combineGyro(inputs, true, {}); }, "timed fit accepted clock drop");
 }
 
+static void verifyFullClockAudit() {
+    auto dynamic = std::make_shared<Session>(example("gyr24000", 1));
+    auto stationary = std::make_shared<Session>(example("static", 1));
+    GyroSegments parts{nullptr, dynamic, nullptr, stationary};
+    auto clean = joinGyro(parts, true, {}, -1);
+    const auto original = analyze(clean);
+    reject([&] { auditFullClock(clean); }, "clean segment accepted as a clock diagnostic");
+
+    // Offset only the second sensor. The static segment has a different time origin.
+    for (size_t i = dynamic->batches.size() / 2; i < dynamic->batches.size(); ++i)
+        dynamic->batches[i].rows.front().samples[1][10] -= 1.;
+    for (auto& batch : stationary->batches)
+        batch.rows.front().samples[1][10] += 600.;
+    const auto joined = joinGyro(parts, true, {}, -1);
+    reject([&] { analyze(joined); }, "ordinary replay accepted a clock jump");
+    reject([&] { auditFullStart(joined); }, "startup audit accepted a clock jump");
+    reject([&] { auditFullClock(joinGyro(parts, false, {}, -1)); }, "untimed clock audit");
+    const auto audit = auditFullClock(joined);
+    require(audit.clockDiagnostic && !audit.complete(joined) &&
+                audit.selection.mask == original.selection.mask && audit.results.size() == 2 &&
+                audit.results[0].fit.rate == original.results[0].fit.rate &&
+                audit.results[1].fit.params() == original.results[1].fit.params() &&
+                summary(joined, audit).contains("禁止下发") &&
+                audit.warnings.join('\n').contains("gyr24000 节点 4"),
+            "clock audit changed selection, other nodes or calibration");
+    Matrix times(audit.selection.accepted, 2);
+    Eigen::Index offset = 0;
+    for (const auto& part : {dynamic, stationary}) {
+        auto t = samples(*part, selectSamples(*part), 4, 9, 2);
+        times.middleRows(offset, t.rows()) = t.rowwise() - t.row(0);
+        offset += t.rows();
+    }
+    require(std::abs(audit.results[1].fit.rate - timeScale(times)) < 1e-12 &&
+                std::abs(audit.results[1].fit.rate - original.results[1].fit.rate) > 1e-4,
+            "clock audit did not preserve the jump or segment origins");
+    reject([&] { exportParams(joined, audit); }, "exported diagnostic clock rate to MAT");
+    reject([&] { merge({{1, Params{}}, {4, Params{}}}, audit, joined.task, true); },
+           "merged diagnostic clock rate");
+    dynamic->options["wireReplay"] = QJsonObject{{"batch", 11}};
+    reject([&] { auditFullClock(joinGyro(parts, true, {}, -1)); }, "accepted wire replay");
+    dynamic->options.remove("wireReplay");
+    dynamic->batches[0].rows.front().present = 0;
+    reject([&] { auditFullClock(joinGyro(parts, true, {}, -1)); }, "accepted missing nodes");
+}
 static void verifyFullStartAudit() {
     auto s = std::make_shared<Session>(example("gyr24000", 1));
     for (int i = 0; i < 5; ++i) {
@@ -190,6 +237,7 @@ static void verifyFullStartAudit() {
 }
 int main() {
     try {
+        verifyFullClockAudit();
         verifyFullStartAudit();
         verifyMotorEligibility();
         verifyMotorRuns();

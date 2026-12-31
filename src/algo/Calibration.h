@@ -39,6 +39,7 @@ struct GyroData {
     std::array<Matrix, 4> segments; // 8000、24000、36000、静止，列为 xyz, host, sensor
     std::array<double, 3> measured{};
     bool time = false;
+    Matrix relativeTimes() const;
 };
 double timeScale(const Matrix& time);
 Fit gyro(const GyroData& data);
@@ -60,6 +61,7 @@ struct Analysis {
     std::shared_ptr<const MagComparison> magComparison;
     bool motorSpeedEligible = false;
     bool wireReplay = false;
+    bool clockDiagnostic = false;
     void checkOrigin(const Session& s) {
         if (!wireReplay && s.options.contains("wireReplay")) {
             wireReplay = true;
@@ -67,7 +69,8 @@ struct Analysis {
         }
     }
     bool complete(const Session& s) const {
-        return rejected.isEmpty() && lowSpeedRows.isEmpty() && replayComplete(s, selection);
+        return !clockDiagnostic && rejected.isEmpty() && lowSpeedRows.isEmpty() &&
+               replayComplete(s, selection);
     }
 };
 Analysis analyze(const Session& s);

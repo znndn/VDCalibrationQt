@@ -1,7 +1,7 @@
 param([string]$Source="$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717",
       [string]$Recording,[string]$Matlab='matlab.exe',[string]$Tool,[string]$Task,
       [switch]$MagStride,[switch]$GyrSelection,[int[]]$WindowSeconds,[string]$VdwapFile,
-      [string[]]$FullStartup,[string[]]$MotorRuns,[switch]$NoTime)
+      [string[]]$FullStartup,[string[]]$FullClock,[string[]]$MotorRuns,[switch]$NoTime)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(!$Tool){$Tool=Join-Path $root 'build\release\bin\vdtool.exe'}
@@ -12,19 +12,27 @@ $diagnosticOnly=$false
 if($WindowSeconds -and (!$GyrSelection -or $WindowSeconds.Count -ne 2)){
     throw 'WindowSeconds only supports -GyrSelection with a start,end pair in seconds'
 }
-if (($MotorRuns -or $NoTime) -and !$FullStartup) { throw 'These options require -FullStartup' }
-if ($FullStartup) {
+if ($FullClock -and ($FullStartup -or $NoTime)) { throw 'FullClock requires a separate timed comparison' }
+$fullAudit = $FullStartup -or $FullClock
+if (($MotorRuns -or $NoTime) -and !$fullAudit) { throw 'These options require -FullStartup or -FullClock' }
+if ($fullAudit) {
     if ($Recording -or $MagStride -or $GyrSelection -or $Task -or $WindowSeconds) {
-        throw 'Specify only FullStartup segments and optional MotorRuns / NoTime'
+        throw 'Full diagnostics cannot be combined with a single recording'
+    }
+    $action = 'audit-full-start'
+    $segments = $FullStartup
+    if ($FullClock) {
+        $action = 'audit-full-clock'
+        $segments = $FullClock
     }
     $opts = @()
     if (!$NoTime) { $opts += '--time' }
     if ($MotorRuns -and $MotorRuns.Count -ne 3) { throw 'Expected three motor recordings' }
     foreach ($record in $MotorRuns) { $opts += @('--motor-run', $record) }
-    & $Tool audit-full-start "$dir\cpp" @opts @FullStartup
+    & $Tool $action "$dir\cpp" @opts @segments
     if ($LASTEXITCODE -ne 2 -or !(Test-Path -LiteralPath "$dir\cpp\gyroCombined.parts.csv") -or
         (Test-Path -LiteralPath "$dir\cpp\gyroCombined.vdr")) {
-        throw 'Expected a Full initialization diagnostic report only'
+        throw 'Expected only a Full diagnostic report'
     }
     $diagnosticOnly = $true
 }elseif($GyrSelection){
@@ -54,7 +62,7 @@ if(!$env:VD_LAST_REFERENCE){throw 'No MATLAB result'}
 Copy-Item -LiteralPath $env:VD_LAST_REFERENCE -Destination "$dir\matlab" -Recurse
 & $Tool compare "$dir\cpp" "$dir\matlab" | Tee-Object -FilePath "$dir\comparison.txt"
 if($LASTEXITCODE){throw "Comparison failed. See $dir"}
-if(!$Recording -and !$FullStartup){
+if(!$Recording -and !$fullAudit){
     # MATLAB -> Qt -> MATLAB. Let the original chunk loader and MATLAB's own
     # type system validate both compressed and uncompressed synthetic files.
     $round=Join-Path $dir 'roundtrip'

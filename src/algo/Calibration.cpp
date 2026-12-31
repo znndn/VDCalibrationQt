@@ -138,6 +138,22 @@ double timeScale(const Matrix& t) {
     require(std::isfinite(r) && r > 0, "时间比例无效，请检查回绕和时钟");
     return r;
 }
+Matrix GyroData::relativeTimes() const {
+    // MATLAB subtracts each segment's own first selected pair before concatenation.
+    Eigen::Index count = 0;
+    for (const auto& m : segments)
+        count += m.rows();
+    Matrix result(count, 2);
+    Eigen::Index offset = 0;
+    for (const auto& m : segments) {
+        if (!m.rows())
+            continue;
+        require(m.cols() == 5, "缺少主机或传感器时间");
+        result.middleRows(offset, m.rows()) = m.rightCols(2).rowwise() - m.row(0).rightCols(2);
+        offset += m.rows();
+    }
+    return result;
+}
 Fit gyro(const GyroData& d) {
     auto speed = std::all_of(d.measured.begin(), d.measured.end(),
                              [](double v) { return std::isfinite(v) && v > 0; })
@@ -145,7 +161,6 @@ Fit gyro(const GyroData& d) {
                      : speeds;
     Fit f;
     int dynamic = 0;
-    Matrix time(0, 2);
     for (int j = 0; j < 4; ++j) {
         auto& m = d.segments[j];
         auto n = m.rows();
@@ -157,8 +172,6 @@ Fit gyro(const GyroData& d) {
             for (int i = 1; i < n; ++i)
                 require(m(i, 3) >= m(i - 1, 3) && m(i, 4) >= m(i - 1, 4),
                         "段内时间倒退，请检查回绕");
-            time.conservativeResize(time.rows() + n, 2);
-            time.bottomRows(n) = m.rightCols(2).rowwise() - m.row(0).rightCols(2);
         }
         if (j == 3)
             continue;
@@ -170,7 +183,7 @@ Fit gyro(const GyroData& d) {
         f.targets.tail(n).setConstant(f.radius);
     }
     if (d.time)
-        f.rate = timeScale(time);
+        f.rate = timeScale(d.relativeTimes());
     if (dynamic) {
         ellipsoid(f, true, dynamic > 1);
         f.originalDeviation = (f.input.rowwise().norm() - f.targets).cwiseAbs().mean();

@@ -50,8 +50,9 @@ static void combine(const QStringList& args, QTextStream& out) {
         speed = measured.speed;
     }
     auto s = joinGyro(parts, time, speed, motor);
-    if (args.at(1) == "audit-full-start") {
-        const auto diagnosis = auditFullStart(s);
+    if (args.at(1) == "audit-full-start" || args.at(1) == "audit-full-clock") {
+        const auto diagnosis =
+            args.at(1) == "audit-full-clock" ? auditFullClock(s) : auditFullStart(s);
         require(!diagnosis.complete(s), "诊断段不能成为合格记录");
         report(dest.absolutePath(), s, diagnosis);
         out << summary(s, diagnosis);
@@ -70,16 +71,19 @@ int main(int argc, char** argv) {
     QTextStream out(stdout);
     try {
         require(args.size() >= 3, "vdtool example DIR | replay FILE DIR | mag-stride FILE NEW_DIR "
-                                  "| compare DIR MATLAB_RESULTS | combine NEW_DIR [--time] "
+                                  "| compare DIR MATLAB_RESULTS "
+                                  "| audit-full-clock NEW_DIR --time SEGMENT.vdr ... "
+                                  "| audit-full-start NEW_DIR [--time] SEGMENT.vdr ... "
+                                  "| combine NEW_DIR [--time] "
                                   "[--motor MAT ID | --motor-run MOTOR.vdr ...] SEGMENT.vdr ... "
                                   "| export-recording VDR MAT "
                                   "| convert MAT [MODEL HZ MODE] VDR | export-params NEW.mat "
                                   "[--base PREVIOUS.mat] RECORDING... | inspect-params MAT MODEL");
         auto action = args[1];
         QString path = args[2];
-        if (action == "combine" || action == "audit-full-start") {
+        if (action == "combine" || action == "audit-full-start" || action == "audit-full-clock") {
             combine(args, out);
-            if (action == "audit-full-start")
+            if (action != "combine")
                 return 2;
         } else if (action == "inspect-params" && args.size() == 4) {
             bool ok = false;

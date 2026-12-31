@@ -38,6 +38,8 @@ QString summary(const Session& s, const Analysis& a) {
         out << "采集中断、帧错误或缺帧，记录不完整，仅供排查。\n";
     if (a.selection.missing && s.captureOk())
         out << "所选节点缺帧，仅供诊断，禁止下发。\n";
+    if (a.clockDiagnostic)
+        out << "入选样本时间倒退。以下比例按原版计算，仅供诊断，禁止下发。\n";
     if (s.options.contains("capture")) {
         auto c = s.options["capture"].toObject();
         out << "收帧 " << c["frames"].toInteger() << "  错误 " << c["errors"].toInteger()
