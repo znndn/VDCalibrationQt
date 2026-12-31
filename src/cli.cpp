@@ -50,6 +50,13 @@ static void combine(const QStringList& args, QTextStream& out) {
         speed = measured.speed;
     }
     auto s = joinGyro(parts, time, speed, motor);
+    if (args.at(1) == "audit-full-start") {
+        const auto diagnosis = auditFullStart(s);
+        require(!diagnosis.complete(s), "诊断段不能成为合格记录");
+        report(dest.absolutePath(), s, diagnosis);
+        out << summary(s, diagnosis);
+        return; // Deliberately omit gyroCombined.vdr.
+    }
     auto a = analyze(s);
     require(a.complete(s) && QDir().mkpath(dest.absolutePath()),
             "联合校准未完成或无法创建输出目录");
@@ -70,8 +77,10 @@ int main(int argc, char** argv) {
                                   "[--base PREVIOUS.mat] RECORDING... | inspect-params MAT MODEL");
         auto action = args[1];
         QString path = args[2];
-        if (action == "combine") {
+        if (action == "combine" || action == "audit-full-start") {
             combine(args, out);
+            if (action == "audit-full-start")
+                return 2;
         } else if (action == "inspect-params" && args.size() == 4) {
             bool ok = false;
             auto model = SuitType(args[3].toInt(&ok));

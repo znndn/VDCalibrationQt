@@ -1,9 +1,26 @@
 #include "core/Session.h"
+#include "core/DeviceLayout.h"
 #include <QTemporaryDir>
 #include <iostream>
 using namespace vd;
 int main() {
     try {
+        constexpr auto full = deviceLayout(SuitType::VDSuitFull);
+        static_assert(full.nodes() == 27 && full.roots == 17);
+        static_assert(full.right.fingerMask() == 0x3e0000 && full.left.fingerMask() == 0x7c00000);
+        require(hand(full.model, false) == QList<int>{5, 17, 18, 19, 20, 21} &&
+                    hand(full.model, true) == QList<int>{8, 22, 23, 24, 25, 26},
+                "Full group order");
+        constexpr auto unknown = static_cast<SuitType>(100);
+        constexpr DeviceLayout newLayout{unknown, 3, {}, {}, true, false};
+        static_assert(newLayout.valid() && newLayout.nodes() == 3);
+        static_assert(!DeviceLayout{unknown, 3, {0, 3, 2}, {1, 4, 2}, true, false}.valid());
+        require(newLayout.right.ids().isEmpty(), "no implicit glove");
+        try {
+            expand(unknown, {0});
+            return 4;
+        } catch (const std::runtime_error&) {
+        }
         QTemporaryDir dir;
         require(dir.isValid(), "temp");
         auto s = example();

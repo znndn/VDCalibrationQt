@@ -1,6 +1,7 @@
 param([string]$Source="$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717",
       [string]$Recording,[string]$Matlab='matlab.exe',[string]$Tool,[string]$Task,
-      [switch]$MagStride,[switch]$GyrSelection,[int[]]$WindowSeconds,[string]$VdwapFile)
+      [switch]$MagStride,[switch]$GyrSelection,[int[]]$WindowSeconds,[string]$VdwapFile,
+      [string[]]$FullStartup,[string[]]$MotorRuns,[switch]$NoTime)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(!$Tool){$Tool=Join-Path $root 'build\release\bin\vdtool.exe'}
@@ -11,7 +12,22 @@ $diagnosticOnly=$false
 if($WindowSeconds -and (!$GyrSelection -or $WindowSeconds.Count -ne 2)){
     throw 'WindowSeconds only supports -GyrSelection with a start,end pair in seconds'
 }
-if($GyrSelection){
+if (($MotorRuns -or $NoTime) -and !$FullStartup) { throw 'These options require -FullStartup' }
+if ($FullStartup) {
+    if ($Recording -or $MagStride -or $GyrSelection -or $Task -or $WindowSeconds) {
+        throw 'Specify only FullStartup segments and optional MotorRuns / NoTime'
+    }
+    $opts = @()
+    if (!$NoTime) { $opts += '--time' }
+    if ($MotorRuns -and $MotorRuns.Count -ne 3) { throw 'Expected three motor recordings' }
+    foreach ($record in $MotorRuns) { $opts += @('--motor-run', $record) }
+    & $Tool audit-full-start "$dir\cpp" @opts @FullStartup
+    if ($LASTEXITCODE -ne 2 -or !(Test-Path -LiteralPath "$dir\cpp\gyroCombined.parts.csv") -or
+        (Test-Path -LiteralPath "$dir\cpp\gyroCombined.vdr")) {
+        throw 'Expected a Full initialization diagnostic report only'
+    }
+    $diagnosticOnly = $true
+}elseif($GyrSelection){
     if($MagStride -or !$Recording -or $Task -notin 'gyr8000','gyr24000','gyr36000'){
         throw 'Specify -GyrSelection -Recording FILE -Task gyr8000|gyr24000|gyr36000'
     }
@@ -38,7 +54,7 @@ if(!$env:VD_LAST_REFERENCE){throw 'No MATLAB result'}
 Copy-Item -LiteralPath $env:VD_LAST_REFERENCE -Destination "$dir\matlab" -Recurse
 & $Tool compare "$dir\cpp" "$dir\matlab" | Tee-Object -FilePath "$dir\comparison.txt"
 if($LASTEXITCODE){throw "Comparison failed. See $dir"}
-if(!$Recording){
+if(!$Recording -and !$FullStartup){
     # MATLAB -> Qt -> MATLAB. Let the original chunk loader and MATLAB's own
     # type system validate both compressed and uncompressed synthetic files.
     $round=Join-Path $dir 'roundtrip'

@@ -2,6 +2,7 @@
 #include "core/Feedback.h"
 #include "core/Report.h"
 #include "protocol/Device.h"
+#include "core/DeviceLayout.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -24,7 +25,8 @@ QList<int> parseNodeList(const QString& arg) {
     for (auto piece : arg.split(',', Qt::SkipEmptyParts)) {
         bool ok = false;
         int id = piece.trimmed().toInt(&ok);
-        require(ok && id >= 0 && id < 27 && !ids.contains(id), "节点列表无效");
+        require(ok && id >= 0 && id < nodeCount(SuitType::VDSuitFull) && !ids.contains(id),
+                "节点列表无效");
         ids << id;
     }
     require(!ids.isEmpty(), "节点列表为空");
@@ -87,7 +89,8 @@ int main(int argc, char** argv) {
             require(motorSpeed == 8000 || motorSpeed == 24000 || motorSpeed == 36000,
                     "电机档位仅支持 8000 | 24000 | 36000");
             motorNode = parseInt(args[8], "node");
-            require(motorNode >= 0 && motorNode < 27, "电机测试节点需在 0–26 之间");
+            require(motorNode >= 0 && motorNode < nodeCount(SuitType::VDSuitFull),
+                    "电机测试节点需在 0–26 之间");
             motorCircles = parseInt(args[10], "circles");
             require(motorCircles > 0, "圈数须为正整数");
             motorId = parseInt(args[12], "motor-id");
@@ -119,7 +122,7 @@ int main(int argc, char** argv) {
         else if (motorMode)
             nodes = {motorNode};
         else
-            for (int i = 0; i < 17; ++i)
+            for (int i = 0; i < deviceLayout(result.model).roots; ++i)
                 nodes << i;
 
         if (versionsOnly) {

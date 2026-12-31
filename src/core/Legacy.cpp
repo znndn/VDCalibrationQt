@@ -1,4 +1,5 @@
 #include "core/Legacy.h"
+#include "core/DeviceLayout.h"
 #include "algo/Diagnostics.h"
 #include "algo/Motion.h"
 #include <QFile>
@@ -689,7 +690,7 @@ MatFile exportParams(const Session& s, const Analysis& analysis, MatFile previou
     int index = 0;
     for (const auto& result : analysis.results) {
         require(result.id == s.nodes.at(index++), "结果节点与当前会话不一致");
-        if (result.id <= (s.model == SuitType::mHandPro ? 1 : 16))
+        if (result.id < deviceLayout(s.model).roots)
             ids.data << result.id;
         auto v = numeric(1, 9);
         const auto p = result.fit.params();

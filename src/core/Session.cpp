@@ -1,4 +1,5 @@
 #include "core/Session.h"
+#include "core/DeviceLayout.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -22,35 +23,15 @@ void saveFile(const QString& path, const QByteArray& data) {
     require(f.open(QIODevice::WriteOnly) && f.write(data) == data.size() && f.commit(),
             path + " " + f.errorString());
 }
-int nodeCount(SuitType model) {
-    switch (model) {
-    case SuitType::VDSuit:
-        return 17;
-    case SuitType::VDSuitFull:
-        return 27;
-    case SuitType::mHandPro:
-        return 16;
-    case SuitType::DreamsCapX1:
-        return 31;
-    default:
-        throw std::runtime_error("原工具此机型不可用");
-    }
-}
+int nodeCount(SuitType model) { return deviceLayout(model).nodes(); }
 QList<int> hand(SuitType model, bool left) {
-    if (model == SuitType::VDSuit)
-        return {left ? 8 : 5};
-    bool pro = model == SuitType::mHandPro;
-    int n = model == SuitType::VDSuitFull ? 5 : 7;
-    int start = (pro ? 2 : 17) + (left ? n : 0);
-    QList<int> ids{pro ? int(left) : (left ? 8 : 5)};
-    for (int i = 0; i < n; ++i)
-        ids << start + i;
-    return ids;
+    const auto& layout = deviceLayout(model);
+    return (left ? layout.left : layout.right).ids();
 }
 QList<int> expand(SuitType model, QList<int> ids) {
     for (bool left : {false, true}) {
         auto group = hand(model, left);
-        if (ids.contains(group.front()))
+        if (!group.empty() && ids.contains(group.front()))
             for (int id : group)
                 if (!ids.contains(id))
                     ids << id;

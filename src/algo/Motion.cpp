@@ -301,7 +301,7 @@ GyroSegments splitGyro(const Session& s) {
     validateSegments(sources);
     return sources;
 }
-Analysis replayGyro(const Session& s) {
+static std::array<double, 3> joinedSpeeds(const Session& s) {
     require(s.captureOk(), "联合记录采集中断或缺帧，无法通过校准");
     auto v = s.options["speeds"].toArray();
     require(v.size() == 3 && s.options["time"].isBool() && s.options["measured"].isBool(),
@@ -314,10 +314,35 @@ Analysis replayGyro(const Session& s) {
         require(std::isfinite(used[j]) && used[j] > 0 && (measured || used[j] == speeds[j]),
                 "三档速度不完整或与标记的默认值不一致");
     }
-    return combineGyro(splitGyro(s), s.options["time"].toBool(), used);
+    return used;
 }
-Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, bool time,
-                     const std::array<double, 3>& speed) {
+Analysis replayGyro(const Session& s) {
+    return combineGyro(splitGyro(s), s.options["time"].toBool(), joinedSpeeds(s));
+}
+
+// Only an unselected prefix may have absent sensors. No rows are trimmed,
+// no masks changed, and a diagnostic result remains incomplete.
+static bool missingOnlyAtStartup(const Session& s, const Selection& selected) {
+    if (s.model != SuitType::VDSuitFull || !selected.missing ||
+        selected.missing >= selected.initialized || selected.mask.size() != size_t(s.size()))
+        return false;
+    quint32 expected = 0;
+    for (int id : s.nodes)
+        expected |= 1u << id;
+    size_t rowIndex = 0;
+    for (const auto& batch : s.batches)
+        for (const auto& row : batch.rows) {
+            const bool missing = (row.present & expected) != expected;
+            if (missing != (rowIndex < size_t(selected.missing)) ||
+                (missing && selected.mask[rowIndex]))
+                return false;
+            ++rowIndex;
+        }
+    return true;
+}
+
+static Analysis fitSegments(const GyroSegments& sources, bool time,
+                            const std::array<double, 3>& speed, bool auditStart) {
     Analysis a;
     std::array<Selection, 4> selections;
     const auto& base = validateSegments(sources);
@@ -327,7 +352,14 @@ Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, boo
             a.checkOrigin(*s);
             auto& selected = selections[j];
             selected = selectSamples(*s);
-            require(selected.done && !selected.missing, "所选档位未完成或缺帧");
+            require(selected.done, "所选档位未完成");
+            if (selected.missing) {
+                require(auditStart && missingOnlyAtStartup(*s, selected),
+                        "所选档位存在缺节点或缺帧");
+                a.selection.missing += selected.missing;
+                a.warnings << QString("%1 起始 %2 行缺节点，保留原始整段，仅供 MATLAB 对照")
+                                  .arg(s->task).arg(selected.missing);
+            }
             const auto clocks = checkClocks(*s, selected);
             a.warnings << clocks.raw << clocks.selected;
             if (time)
@@ -356,5 +388,16 @@ Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, boo
         a.results.push_back({id, gyro(data)});
     }
     return a;
+}
+Analysis combineGyro(const GyroSegments& sources, bool time, const std::array<double, 3>& speed) {
+    return fitSegments(sources, time, speed, false);
+}
+Analysis auditFullStart(const Session& joined) {
+    require(joined.model == SuitType::VDSuitFull, "仅适用于 Full 原始分段");
+    auto result = fitSegments(splitGyro(joined), joined.options["time"].toBool(),
+                              joinedSpeeds(joined), true);
+    require(result.selection.missing && result.lowSpeedRows.empty() && !result.wireReplay,
+            "只核对开头缺节点且无低速的原始记录");
+    return result;
 }
 } // namespace vd

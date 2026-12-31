@@ -1,11 +1,13 @@
 # Use a separate, explicitly selected build tree. Never include a profile, MATLAB sources or user data.
 [CmdletBinding()]
-param([string]$CrtDir, [string]$Dumpbin, [string]$Eigen=$env:VD_EIGEN_DIR, [switch]$Field)
+param([string]$CrtDir, [string]$Dumpbin, [string]$Eigen=$env:VD_EIGEN_DIR, [switch]$Field,
+      [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$BuildSuffix)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $kind = if($Field){'field'}else{'offline'}
 $build = if($Field){Join-Path $root 'build\release'}else{Join-Path $root 'build\offline-release'}
+if ($BuildSuffix) { $build += "-$BuildSuffix" }
 $bin = Join-Path $build 'bin'
 $tag = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $name = "VDCalibrationQt-$kind-x64-$tag"

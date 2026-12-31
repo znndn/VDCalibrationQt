@@ -1,4 +1,5 @@
 #include "protocol/Device.h"
+#include "core/DeviceLayout.h"
 #include "algo/Selection.h"
 #include "core/RecordingQueue.h"
 #include <QCryptographicHash>
@@ -56,7 +57,7 @@ Bytes Device::request(const Bytes& data, int address, int opcode, bool codedFram
 }
 DeviceInfo Device::open(const QString& name, SuitType model, const QString& logPath) {
     require(!port->isOpen(), "已经连接");
-    nodeCount(model);
+    const auto& layout = deviceLayout(model);
     QSerialPortInfo dev(name);
     require(!dev.isNull() && dev.portName() == name, "设备已拔出，请重新搜索");
     profile = Profile::local();
@@ -109,9 +110,9 @@ DeviceInfo Device::open(const QString& name, SuitType model, const QString& logP
                                     .arg(number(reply, glove ? 21 : 12, 2) / 1000.)
                                     .arg(version);
         };
-        if (model != SuitType::mHandPro)
+        if (layout.bodyEndpoint)
             handshake(255);
-        if (model == SuitType::DreamsCapX1 || model == SuitType::mHandPro) {
+        if (layout.handEndpoints) {
             handshake(5);
             handshake(8);
         }

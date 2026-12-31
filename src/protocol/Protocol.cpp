@@ -1,4 +1,5 @@
 #include "protocol/Protocol.h"
+#include "core/DeviceLayout.h"
 #include <QJsonArray>
 #include <QPasswordDigestor>
 #include <QStandardPaths>
@@ -175,7 +176,8 @@ QList<Bytes> Parser::feed(const Bytes& chunk, const Profile* replyCodec, SuitTyp
             // Full 的载荷内可能恰好有另一条校验通过的短帧。先等合法长度的外帧
             // 到齐再验，不能因串口分块而把载荷提前取走。假头最多等一帧。
             if (fullStreamStride && start == '[' && length > 17 &&
-                length <= 17 + 27 * fullStreamStride && (length - 17) % fullStreamStride == 0) {
+                length <= 17 + deviceLayout(SuitType::VDSuitFull).nodes() * fullStreamStride &&
+                (length - 17) % fullStreamStride == 0) {
                 partial = i;
                 break;
             }
@@ -237,13 +239,14 @@ Row Decoder::read(const Bytes& f, double host) {
             "非当前采集应答");
     int start = glove ? (qua ? 12 : 11) : full ? 14 : 13;
     quint32 mask = number(f, 10, glove ? 1 : full ? 4 : 3);
-    require(mask && (glove || (mask >> (full ? 27 : 17)) == 0), "上送节点掩码无效");
+    const int slotsOnBody = full ? nodeCount(model) : deviceLayout(model).roots;
+    require(mask && (glove || (mask >> slotsOnBody) == 0), "上送节点掩码无效");
     QList<int> slotsById;
     if (glove) {
         require(number(f, 5) == 5 || number(f, 5) == 8, "未知手套地址");
         slotsById = hand(model, number(f, 5) == 8);
     } else
-        for (int id = 0; id < (full ? 27 : 17); ++id)
+        for (int id = 0; id < slotsOnBody; ++id)
             if (!full || mask & (1u << id))
                 slotsById << id;
     int stride = qua ? 32 : 20, extra = full ? 1 : glove && qua ? 2 : 0;
@@ -357,9 +360,15 @@ void Decoder::unwrap(std::vector<Row>& frames, quint32 gloves) {
             continue;
         bool allow = true, fast = (gloves & bit) != 0;
         if (full) {
-            bool right = id == 5 || (id >= 17 && id <= 21), left = id == 8 || id >= 22;
-            allow = right ? (wrapped & 32) != 0 : left ? (wrapped & 256) != 0 : true;
-            fast = right ? (seen & 0x3e0000) != 0 : left && (seen & 0x7c00000) != 0;
+            // VDWAP 1229.2 Full only counts a finger rollover in a batch
+            // where its palm also wraps. Preserve this for direct comparisons.
+            const auto& layout = deviceLayout(model);
+            for (const auto& group : {layout.right, layout.left}) {
+                if (!(bit & (group.palmMask() | group.fingerMask())))
+                    continue;
+                allow = (wrapped & group.palmMask()) != 0;
+                fast = (seen & group.fingerMask()) != 0;
+            }
         }
         const double period = 4294967295. / (fast ? 100. : 36.);
         double end = time[id], added = 0;

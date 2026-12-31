@@ -1,4 +1,5 @@
 #include "protocol/Parameters.h"
+#include "core/DeviceLayout.h"
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -60,14 +61,14 @@ Backup Backup::load(QString file) {
 }
 QList<Group> groups(SuitType model, QList<int> selected, bool right, bool left) {
     QList<Group> list;
+    const auto& layout = deviceLayout(model);
     auto r = hand(model, false), l = hand(model, true);
     for (int id : selected) {
         if ((r.contains(id) && id != r.first()) || (l.contains(id) && id != l.first()))
             continue;
-        bool isR = id == r.front() && right, isL = id == l.front() && left;
-        bool glove =
-            (isR || isL) && (model == SuitType::mHandPro || model == SuitType::DreamsCapX1);
-        if (model == SuitType::mHandPro && !glove)
+        bool isR = id == layout.right.palm && right, isL = id == layout.left.palm && left;
+        bool glove = (isR || isL) && layout.handEndpoints;
+        if (!layout.bodyEndpoint && !glove)
             continue;
         list.append({id, isR ? r : isL ? l : QList<int>{id}, glove, model});
     }

@@ -169,8 +169,28 @@ static void verifyClockChecks() {
     reject([&] { combineGyro(inputs, true, {}); }, "timed fit accepted clock drop");
 }
 
+static void verifyFullStartAudit() {
+    auto s = std::make_shared<Session>(example("gyr24000", 1));
+    for (int i = 0; i < 5; ++i) {
+        auto& row = s->batches[i].rows.front();
+        row.samples.back() = {};
+        row.present &= ~(1u << s->nodes.back());
+    }
+    GyroSegments parts{};
+    parts[1] = s;
+    auto joined = joinGyro(parts, true, {}, -1);
+    reject([&] { analyze(joined); }, "normal joint accepted missing nodes");
+    auto diagnostic = auditFullStart(joined);
+    require(diagnostic.selection.missing == 5 && !diagnostic.complete(joined) &&
+                diagnostic.selection.mask.size() == size_t(s->size()) &&
+                diagnostic.selection.mask == selectSamples(*s).mask,
+            "startup check changed masks or status");
+    s->batches[450].rows.front().present = 0;
+    reject([&] { auditFullStart(joinGyro(parts, true, {}, -1)); }, "ignored mid-run loss");
+}
 int main() {
     try {
+        verifyFullStartAudit();
         verifyMotorEligibility();
         verifyMotorRuns();
         verifyClockChecks();

@@ -25,6 +25,8 @@ Session joinGyro(const GyroSegments& sources, bool time, const std::array<double
                  int motorId);
 GyroSegments splitGyro(const Session& s);
 Analysis replayGyro(const Session& s);
+// Compare a Full recording with delayed sensors without making a usable calibration.
+Analysis auditFullStart(const Session& joined);
 Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, bool time,
                      const std::array<double, 3>& speed);
 } // namespace vd
