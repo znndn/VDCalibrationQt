@@ -226,10 +226,15 @@ for i=1:numel(cases)
         export_matrix(name,'iterations',[vertcat(ww{:}) reshape([bb{:}],[],1)])
     elseif startsWith(name,'gyroCombined_')
         id=sscanf(name,'gyroCombined_%d');
-        parts=readmatrix(fullfile(p,'gyroCombined.parts.csv'));
-        meta=readmatrix(fullfile(p,'gyroCombined.meta.csv'));
-        trace=readmatrix(fullfile(p,'gyroCombined.trace.csv'));
-        mask=logical(readmatrix(fullfile('results','gyroCombined.mask.csv')));
+        % All nodes share the same segment boundaries and original callback mask.
+        if ~strcmp(cachedTask,'gyroCombined')
+            cachedTask='gyroCombined';
+            cachedParts=readmatrix(fullfile(p,'gyroCombined.parts.csv'));
+            cachedMeta=readmatrix(fullfile(p,'gyroCombined.meta.csv'));
+            cachedTrace=readmatrix(fullfile(p,'gyroCombined.trace.csv'));
+            cachedMask=logical(readmatrix(fullfile('results','gyroCombined.mask.csv')));
+        end
+        parts=cachedParts;meta=cachedMeta;trace=cachedTrace;mask=cachedMask;
         c=3+(find(meta(3:end)==id)-1)*meta(2);
         args=cell(1,4);time=[];first=0;signal=zeros(1,5);
         for j=1:size(parts,1)

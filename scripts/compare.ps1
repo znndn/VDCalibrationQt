@@ -1,6 +1,6 @@
 param([string]$Source="$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717",
       [string]$Recording,[string]$Matlab='matlab.exe',[string]$Tool,[string]$Task,
-      [switch]$MagStride,[switch]$GyrSelection,[int[]]$WindowSeconds)
+      [switch]$MagStride,[switch]$GyrSelection,[int[]]$WindowSeconds,[string]$VdwapFile)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(!$Tool){$Tool=Join-Path $root 'build\release\bin\vdtool.exe'}
@@ -33,7 +33,7 @@ if($GyrSelection){
 }
 if($LASTEXITCODE -and !$diagnosticOnly){throw "C++ evaluation failed: $LASTEXITCODE"}
 $env:VD_LAST_REFERENCE=''
-& "$PSScriptRoot\reference.ps1" -Source $Source -Matlab $Matlab -InputDir "$dir\cpp"
+& "$PSScriptRoot\reference.ps1" -Source $Source -Matlab $Matlab -InputDir "$dir\cpp" -VdwapFile $VdwapFile
 if(!$env:VD_LAST_REFERENCE){throw 'No MATLAB result'}
 Copy-Item -LiteralPath $env:VD_LAST_REFERENCE -Destination "$dir\matlab" -Recurse
 & $Tool compare "$dir\cpp" "$dir\matlab" | Tee-Object -FilePath "$dir\comparison.txt"

@@ -6,7 +6,7 @@
 namespace vd {
 namespace {
 // Synthetic replies. Fixed slots in Link/X1 and the gloves differ from Full's packed masks.
-Bytes packet(const Session& s, int address, quint32 mask, int step) {
+Bytes packet(const Session& s, int address, quint32 mask, int step, bool stagger = false) {
     const bool glove = address != 255, full = s.model == SuitType::VDSuitFull;
     bool qua = s.width == 15;
     int opcode = qua ? (glove ? 0x8a : 0xcb)
@@ -27,7 +27,15 @@ Bytes packet(const Session& s, int address, quint32 mask, int step) {
              {4096 + delta, 32768, 32769, 65535, 0, delta, 32767, 65000 - delta, 1, 25 * 256})
             sensor += be(v, 2);
         bool fast = glove || (full && (slot == 5 || slot == 8 || slot >= 17));
-        auto tick = be((step == 0 ? (fast ? 42000000 : 119000000) : step * 10000) + id, 4);
+        int us = step == 0 ? (fast ? 42000000 : 119000000) : step * 10000;
+        if (stagger) {
+            // X1: only non-leading columns wrap, first with a single row
+            // and then a two-row read. A later read exposes stale offsets.
+            const int at = glove ? (slot <= 2 ? slot : 0) : (id == 4 ? 1 : id == 16 ? 2 : 0);
+            us = step < at ? (fast ? 42000000 : 119000000) + step * 10000
+                           : (step + 1) * 10000;
+        }
+        auto tick = be(us + id, 4);
         if (!qua)
             data += sensor;
         else if (!glove)
@@ -47,7 +55,7 @@ Bytes packet(const Session& s, int address, quint32 mask, int step) {
 
 constexpr quint32 body = 1u | (1u << 4) | (1u << 16);
 constexpr quint32 hands = (1u << 5) | (1u << 8) | (1u << 17) | (1u << 22) | (1u << 26);
-Bytes incoming(const Session& s, int step, bool split) {
+Bytes incoming(const Session& s, int step, bool split, bool stagger = false) {
     if (split) {
         Bytes pair = packet(s, 255, hands, step) + packet(s, 255, body, step);
         if (step == 1)
@@ -60,10 +68,10 @@ Bytes incoming(const Session& s, int step, bool split) {
         return packet(s, 255, body | hands, step);
     Bytes result;
     if (s.model != SuitType::mHandPro)
-        result += packet(s, 255, body, step);
+        result += packet(s, 255, body, step, stagger);
     if (s.model != SuitType::VDSuit)
         for (int addr : {5, 8})
-            result += packet(s, addr, 255, step);
+            result += packet(s, addr, 255, step, stagger);
     return result;
 }
 } // namespace
@@ -95,14 +103,20 @@ void streamExamples(const QDir& directory, SuitType model) {
         s.width = layout == 2 ? 15 : 10;
         for (int id = 0; id < nodeCount(model); ++id)
             s.nodes << id;
-        const int variations = model == SuitType::VDSuitFull && layout < 2 ? 2 : 1;
+        const bool split = model == SuitType::VDSuitFull && layout < 2;
+        const bool x1 = model == SuitType::VDSuit || model == SuitType::DreamsCapX1;
+        const int variations = split || (x1 && layout == 2) ? 2 : 1;
         for (int variant = 0; variant < variations; ++variant) {
             const QString prefix = key + QString("_%1_%2").arg(layout).arg(variant);
             Decoder decoder(s);
             Bytes input;
             std::vector<Row> all;
-            for (int i = 0; i < 4; ++i) {
-                auto rx = incoming(s, i, variant != 0);
+            const bool stagger = x1 && variant == 1;
+            int step = 0;
+            for (int i = 0; i < (stagger ? 5 : 4); ++i) {
+                auto rx = incoming(s, step++, split && variant == 1, stagger);
+                if (stagger && i == 2)
+                    rx += incoming(s, step++, false, true);
                 for (char c : rx)
                     input += QByteArray::number(i + 1) + ',' + QByteArray::number(quint8(c)) + '\n';
                 auto rows = decoder.decode(rx, i + 1, nullptr);

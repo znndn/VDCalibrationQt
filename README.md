@@ -81,6 +81,8 @@ $run = Join-Path $PWD ('local\demo-' + (Get-Date -Format yyyyMMdd-HHmmss-fff))
 
 ## 隔离 MATLAB 对照
 
+如果只有新版 `VDWAP.m`，可在 `scripts/compare.ps1` 后加 `-VdwapFile <文件绝对路径>`，`-Source` 仍指向完整原工程。只对隔离副本替换该文件，`version.csv` 记录实际输入的 SHA-256，不能与实机端口选项连用。2026-12-31 的 X1 时钟对照见 [算法映射](docs/MAP.md#x1-时钟回绕)。
+
 需 MATLAB（居家 R2025b，现场 R2020a），姿态用例依赖 quatmultiply、quatinv，基础检测用 kmeans。把新版原工程解压到仓库外或被忽略的 local 目录，Source 指向含 VDCalibrationTools.m、.fig、.mlappinstall 的工程根目录。数值对照不启动原 GUI，不访问设备。
 
 ~~~powershell

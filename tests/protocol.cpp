@@ -1,7 +1,55 @@
 #include "protocol/Protocol.h"
 #include <QJsonArray>
+#include <cmath>
 #include <iostream>
 using namespace vd;
+static void checkX1ClockColumns(SuitType model) {
+    Session s;
+    s.model = model;
+    const QList<int> columns{0, 4, 16, 5, 17, 18, 8, 24, 25};
+    s.nodes = model == SuitType::DreamsCapX1 ? QList<int>{0, 4, 5, 8, 16, 17, 18, 24, 25}
+                                             : QList<int>{0, 4, 16};
+    Decoder decoder(s);
+    // An X1 row is emitted on the next duplicate node. The leading sensor
+    // never wraps. The second wraps alone, the third in both rows of one read.
+    auto block = [&](int n) {
+        auto ticks = [&](int column, bool glove) {
+            if (column && n < column)
+                return be((glove ? 42000000 : 119000000) + n, 4);
+            return be(10000 * (n + 1), 4);
+        };
+        Bytes body = be(1, 1) + be(0x10011, 3);
+        for (int id = 0; id < 17; ++id)
+            body += Bytes(28, 0) + ticks(id == 4 ? 1 : id == 16 ? 2 : 0, false);
+        Bytes bytes = command(false, 255, 0xcb, body);
+        if (model == SuitType::DreamsCapX1) {
+            Bytes hand = Bytes::fromHex("010700") + Bytes(224, 0);
+            for (int slot = 0; slot < 8; ++slot)
+                hand += ticks(slot <= 2 ? slot : 0, true);
+            for (int address : {5, 8})
+                bytes += command(true, address, 0x8a, hand + Bytes(2, 0));
+        }
+        return bytes;
+    };
+    require(decoder.decode(block(0), 0, nullptr).empty(), "X1 initial row");
+    require(decoder.decode(block(1), 1, nullptr).size() == 1, "X1 single read");
+    auto rows = decoder.decode(block(2) + block(3), 2, nullptr);
+    auto delayed = decoder.decode(block(4), 3, nullptr);
+    rows.insert(rows.end(), delayed.begin(), delayed.end());
+    require(rows.size() == 3 && !decoder.bad, "X1 grouped reads");
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < s.nodes.size(); ++j) {
+            const auto& row = rows.at(i);
+            const double period = 4294967295. / (j < 3 ? 36. : 100.);
+            const double expected = (i == 0 && j % 3 == 2)
+                                        ? (j < 3 ? 119000001. : 42000001.)
+                                        : 10000. * (i + 2) + (j % 3 ? period : 0.);
+            const int node = columns[j];
+            require((row.present & (1u << node)) &&
+                        std::abs(row.samples.at(s.nodes.indexOf(node))[10] - expected / 1e6) < 1e-12,
+                    "X1 per-column time offset must persist once across batches");
+        }
+}
 static void checkFullPairs() {
     Session s;
     s.width = 10;
@@ -76,6 +124,8 @@ int main() {
     try {
         checkFullPairs();
         checkReplay();
+        checkX1ClockColumns(SuitType::VDSuit);
+        checkX1ClockColumns(SuitType::DreamsCapX1);
         auto f = command(false, 1, 0xd1);
         require(f.toHex() == "5b000005ff01d100005d8e", "raw");
         Parser p;

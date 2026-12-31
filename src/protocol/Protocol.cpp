@@ -329,6 +329,8 @@ void Decoder::pairFull(std::vector<Row>& frames) {
 
 void Decoder::unwrap(std::vector<Row>& frames, quint32 gloves) {
     // Full and X1 compare every sample to the previous batch's last clock.
+    // X1's sum(dfTime,1)>0 is per node even for a one-row batch. Persist
+    // the period once per node, not once per row or once for the whole hand.
     // mHandPro compares consecutive packets of each hand, including within one read.
     const bool full = model == SuitType::VDSuitFull;
     const bool pro = model == SuitType::mHandPro;

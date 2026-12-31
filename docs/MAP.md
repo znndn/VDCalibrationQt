@@ -30,3 +30,11 @@ Protocol 的 Parser、Decoder、Device 负责分帧、分组、连接和采集�
 |write_CanAll_mini、Reset|Workbench::showPlan → merge → changes → Plan::preview → Device::apply → commitPlan|parameters 模拟分组、应答、失败、读回。真实写入未验。|
 
 跟踪 ACC 时，在 showPlan 观察 selected、targets、fields 和 proposed。到 changes 检查每组双手展开、未选成员的 current 与 next、四舍五入后的字段。Plan::preview 的差异才是设备将接收的量化值。离线基准为单位矩阵，不能代替现场备份。
+
+## X1 时钟回绕
+
+2026-12-31 收到的 `VDWAP.m` 相对 1229.2 仅在 `ReadDataQuatRawTimsX1` 的身体、右手和左手三处把 `sum(dfTime)` 改为 `sum(dfTime,1)`。输入为一行多节点时，旧语句把列合成一个布尔值，用它索引节点列表只会更新首列的累计偏移。Qt 的 `Decoder::unwrap` 对每个硬件 ID 分别判断，当前批所有行都与上一批的末值比较，同一节点在一批中最多累加一个周期。
+
+在 `test_protocol` 和 `vdtool example` 中，首列不回绕，其他列依次在单行批、两行批中回绕，再取后续批检查偏移是否保留。用相同的 `stream0_2_1`（X1 Link）和 `stream4_2_1`（DreamsCapX1）合成字节分别调用原始读函数，旧文件（SHA-256 前缀 `b4ae3ca9a636c420`）在输出第 3 行第 11 列开始偏离，身体 ID 0 多加 119.304647 秒，X1 的 ID 5、8 各多加 42.949673 秒。新文件（`c49f828efafc1017`）与 Qt 两组 1280、2330 个元素的最大绝对误差均为 0。完整隔离对照 151/151 通过，MAT 文件往返通过。这些是合成包验证，X1 真机仍待验。
+
+Full 使用独立的 `ReadDataQuatRawTimsVDSuitFull`，其列求和原本已指定维度，手指时钟补偿另受同批掌根回绕的条件限制。不能把 X1 结论外推到 Full。

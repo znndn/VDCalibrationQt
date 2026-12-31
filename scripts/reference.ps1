@@ -1,8 +1,14 @@
 param([string]$Source="$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717",
       [string]$InputDir, [string]$Matlab='matlab.exe', [switch]$PrepareOnly,
       [string]$ConfirmedFullPort, [int]$Node=-1, [ValidateSet("probe","acc","static","mag","motor")][string]$Capture="probe",
-      [ValidateSet(8000,24000,36000)][int]$Speed=36000,[int]$Circles=10,[int]$MotorId=0)
+      [ValidateSet(8000,24000,36000)][int]$Speed=36000,[int]$Circles=10,[int]$MotorId=0,
+      [string]$VdwapFile)
 $ErrorActionPreference='Stop'
+if ($VdwapFile) {
+    if ($ConfirmedFullPort) { throw 'VDWAP override is for isolated offline verification only' }
+    $VdwapFile=(Resolve-Path -LiteralPath $VdwapFile).Path
+    if ([IO.Path]::GetFileName($VdwapFile) -ne 'VDWAP.m') { throw 'Expected VDWAP.m' }
+}
 $root=Split-Path $PSScriptRoot -Parent
 $Source=(Resolve-Path -LiteralPath $Source).Path
 $work=Join-Path $root ('build\matlab\' + [guid]::NewGuid().ToString('N'))
@@ -33,6 +39,7 @@ if(Test-Path -LiteralPath $package){
 [IO.File]::WriteAllText("$work\startup.m","projectRoot=fileparts(mfilename('fullpath'));cd(projectRoot);addpath(fullfile(projectRoot,'FunctionBase'),'-begin');addpath(projectRoot,'-begin');",$utf8)
 foreach ($file in $files) {
     $src=Join-Path $Source "$file.m"
+    if ($file -eq 'VDWAP' -and $VdwapFile) { $src=$VdwapFile }
     if($file.StartsWith("FunctionBase/") -and (Test-Path -LiteralPath $package)){$src="$work\$file.m"}
     $sourceFiles+=$src
     try { $code=[IO.File]::ReadAllText($src,$utf8) }
