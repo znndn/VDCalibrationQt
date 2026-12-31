@@ -1,3 +1,4 @@
+#include "RecordModes.h"
 #include "algo/Motion.h"
 #include "core/Feedback.h"
 #include "core/Report.h"
@@ -60,8 +61,8 @@ int main(int argc, char** argv) {
                 "--motor 8000|24000|36000 --node N --circles C --motor-id M|"
                 "--detect-dynamic [--nodes 1,4]|--versions]");
         const QString flag = argc >= 6 ? args[5] : QString();
-        const bool single = argc == 6 && flag == "--mag-only";
-        const bool mag = single || (argc == 6 && flag == "--mag-pair");
+        const auto magModes = argc == 6 ? magRecordingModes(flag) : QStringList{};
+        const bool mag = !magModes.isEmpty();
         const bool six = argc == 6 && flag == "--six-faces";
         const bool acc = argc == 6 && flag == "--acc";
         const bool stat = argc == 6 && flag == "--static";
@@ -146,12 +147,12 @@ int main(int argc, char** argv) {
         backup.save(dir.filePath("original.vdbackup"));
         out << "Backup verified, nodes=" << backup.values.size() << Qt::endl;
 
-        auto modes = mag         ? QStringList{"qua", "after"}
-                     : six       ? QStringList{"before", "after"}
-                     : detectDyn ? QStringList{"after"}
-                     : (single || acc || stat || gyr || motorMode)
-                         ? QStringList{"qua"}
-                         : QStringList{"before", "after", "qua"};
+        const auto modes = mag         ? magModes
+                           : six       ? QStringList{"before", "after"}
+                           : detectDyn ? QStringList{"after"}
+                           : (acc || stat || gyr || motorMode)
+                               ? QStringList{"qua"}
+                               : QStringList{"before", "after", "qua"};
 
         QFile progress(dir.filePath("progress.tsv"));
         if (guided)
@@ -191,9 +192,9 @@ int main(int argc, char** argv) {
                 if (guided) {
                     QString text;
                     if (mag) {
-                        text = (single          ? QString("出厂 MAG")
-                                : mode == "qua" ? QString("1/2   出厂 MAG")
-                                                : QString("2/2   修复 MAG")) +
+                        text = (magModes.size() == 1 ? QString("出厂 MAG")
+                                : mode == "qua"      ? QString("1/2   出厂 MAG")
+                                                     : QString("2/2   修复 MAG")) +
                                "\t" + p.message + "\t" + QString::number(p.rows) + "\n";
                     } else if (six) {
                         const auto hint = mode == "before" ? QString("设备检测中...")

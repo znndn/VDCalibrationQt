@@ -1,3 +1,4 @@
+#include "RecordModes.h"
 #include "core/MagStride.h"
 #include "core/Report.h"
 #include <QTemporaryDir>
@@ -90,6 +91,11 @@ static void mixedOutcome() {
 
 int main() {
     try {
+        require(magRecordingModes("--mag-only") == QStringList{"qua"},
+                "factory MAG must stop after the single QuaRawTime recording");
+        require(magRecordingModes("--mag-pair") == QStringList{"qua", "after"},
+                "paired MAG must record factory then repair");
+        require(magRecordingModes("--detect-dynamic").isEmpty(), "magnetic detection is separate");
         isolated(15, 1, 6, false, true);
         isolated(15, 0, 1, true, false);
         isolated(10, 1, 6, true, true);
