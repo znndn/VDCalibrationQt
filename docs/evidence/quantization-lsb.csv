@@ -1,0 +1,11 @@
+case_id,task,params9_count,time_count,max_param_abs_err,max_param_lsb_err,min_dist_half_lsb_9,min_dist_half_lsb_t,safety_margin_9,quantized_lsb_diff,proof
+full-acc-20261229,acc,243,0,7.105430e-15,7.105430e-11,1.184472e-03,,1.67e+07,0,0 LSB (proven)
+full-static-20261229,static,243,27,3.996800e-15,3.996800e-11,1.217642e-04,1.050735e-02,3.05e+06,0,0 LSB (proven)
+full-mag-stride-1003,mag-stride,18,0,7.054580e-12,7.054580e-08,6.390349e-02,,9.06e+05,0,0 LSB (proven)
+full-mag-stride-100919,mag-stride,27,0,6.065480e-12,6.065480e-08,5.800466e-04,,9.56e+03,0,0 LSB (proven)
+full-repair-mag-1005,repairMag,18,0,1.110220e-16,1.110220e-12,2.309207e-01,,2.08e+11,0,0 LSB (proven)
+full-repair-acc-150848,repairAcc,243,0,5.551120e-17,5.551120e-13,1.081523e-03,,1.95e+09,0,0 LSB (proven)
+full-repair-gyr-150848,repairGyr,243,0,4.336810e-18,4.336810e-14,1.122663e-02,,2.59e+11,0,0 LSB (proven)
+full-gyr24000-152428,gyr24000,243,27,4.884980e-15,4.884980e-11,1.973427e-03,5.000000e-01,4.04e+07,0,0 LSB (proven)
+full-static-qt-180112,static,243,27,2.997600e-15,2.997600e-11,9.245290e-03,9.883881e-03,3.08e+08,0,0 LSB (proven)
+full-acc-qt-180325,acc,243,0,5.551120e-15,5.551120e-11,2.966632e-03,,5.34e+07,0,0 LSB (proven)

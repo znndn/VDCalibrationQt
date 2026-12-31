@@ -1,11 +1,22 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QVector>
 
 #include "core/UiTypes.h"
+#include "ui/ResultViewAdapter.h"
 
 class QAction;
+class QLabel;
+class QSplitter;
+class QTableWidget;
+class QTabWidget;
+class QWidget;
 class Workbench;
+
+namespace vd::ui {
+class FigureGridWidget;
+}
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -21,20 +32,31 @@ public:
     ~MainWindow() override;
 
     void setViewState(vd::ViewState state);
-    bool replayTest(const QString& path,const QString& dir);
+    bool replayTest(const QString& path, const QString& dir);
     void setPrivilegeLevel(vd::PrivilegeLevel level);
     void setCalibrationCanvasVisible(bool visible);
+    void setInfoState(const QString& text, const QString& state = QString());
+    void setResultBundle(const vd::ui::ResultBundle& bundle, bool showTabs);
+    void clearResultBundle();
 
 private:
     friend class Workbench;
-    Workbench* bench=nullptr;
+    Workbench* bench = nullptr;
     void setupPreviewMenu();
+    void setupStatusWorkspace();
     void appendTipLog(const QString& message);
     void handleAction(const QString& actionName);
 
     Ui::MainWindow* ui = nullptr;
     vd::ViewState m_viewState = vd::ViewState::Disconnected;
     vd::PrivilegeLevel m_privilegeLevel = vd::PrivilegeLevel::Normal;
+
+    QWidget* m_statusPage = nullptr;
+    QWidget* m_gateBar = nullptr;
+    QSplitter* m_statusSplitter = nullptr;
+    QTabWidget* m_resultTabs = nullptr;
+    QTableWidget* m_paramTable = nullptr;
+    QVector<vd::ui::FigureGridWidget*> m_figureGrids;
 
     QAction* m_actDisconnected = nullptr;
     QAction* m_actConnected = nullptr;

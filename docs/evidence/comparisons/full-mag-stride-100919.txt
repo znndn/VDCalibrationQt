@@ -1,0 +1,12 @@
+mag.mask.csv n=2066 max=0 @(1,1) rmse=0 PASS
+mag_1.invalidIteration.csv n=1 max=0 @(1,1) rmse=0 PASS
+mag_4.corrected.csv n=5400 max=1.91513e-14 @(182,2) rmse=7.64686e-15 PASS
+mag_4.invalidIteration.csv n=1 max=0 @(1,1) rmse=0 PASS
+mag_4.params.csv n=10 max=3.61933e-14 @(1,5) rmse=1.55115e-14 PASS
+magLayout.mask.csv n=2066 max=0 @(1,1) rmse=0 PASS
+magLayout_1.corrected.csv n=4728 max=3.27655e-12 @(1492,1) rmse=1.22808e-12 PASS
+magLayout_1.invalidIteration.csv n=1 max=0 @(1,1) rmse=0 PASS
+magLayout_1.params.csv n=10 max=6.06548e-12 @(1,4) rmse=2.42855e-12 PASS
+magLayout_4.corrected.csv n=4728 max=2.35229e-14 @(1512,1) rmse=8.72787e-15 PASS
+magLayout_4.invalidIteration.csv n=1 max=0 @(1,1) rmse=0 PASS
+magLayout_4.params.csv n=10 max=3.35287e-14 @(1,4) rmse=1.36302e-14 PASS

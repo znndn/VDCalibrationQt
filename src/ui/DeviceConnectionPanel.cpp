@@ -14,9 +14,14 @@ DeviceConnectionPanel::DeviceConnectionPanel(QWidget* parent)
     connect(ui->chooseSuitTypeMenu, &QComboBox::currentIndexChanged, this, [this](int index) {
         emit suitTypeChanged(static_cast<vd::SuitType>(index));
     });
+#ifdef VD_OFFLINE_ONLY
+    ui->serialConnectBox->setTitle(QStringLiteral("离线试用 · 串口已禁用"));
+    ui->serialConnectBox->setEnabled(false);
+#else
     connect(ui->comSearchButton, &QPushButton::clicked, this, &DeviceConnectionPanel::searchRequested);
     connect(ui->comConnectButton, &QPushButton::clicked, this, &DeviceConnectionPanel::connectRequested);
     connect(ui->comDisconnectButton, &QPushButton::clicked, this, &DeviceConnectionPanel::disconnectRequested);
+#endif
 }
 
 DeviceConnectionPanel::~DeviceConnectionPanel() {

@@ -1,0 +1,20 @@
+case_id,task,capture_source,nodes,rows,batches,faces,selected,matrices_passed,matrices_total,max_abs_err,worst_matrix,quantized_lsb,frames,errors,gaps,backlog_bytes,queue_peak_batches,max_batch_ms,incomplete,vdr_sha256_16,note
+full-acc-20261229,acc,MATLAB,0-26,10125,5660,24,2264,109,109,6.217250e-14,acc_15.corrected.csv,0 LSB (proven),,,,,,,,d8bd6b2e6c37af72,none
+full-static-20261229,static,MATLAB,0-26,2088,1402,0,1000,82,82,3.996800e-15,static_14.params.csv,0 LSB (proven),,,,,,,,571f69734d291bba,none
+full-motor24000-20261229,motor,MATLAB,1,9385,7155,0,9385,4,4,8.986590e-12,motor_1.result.csv,N/A,,,,,,,,6f44cf2f22985509,10 turns valid
+full-angle-20261229,angle,MATLAB,1,9385,7155,0,9385,2,2,1.421090e-14,angle_1.result.csv,N/A,,,,,,,,6f44cf2f22985509,none
+full-mag-stride-1003,mag-stride,Qt,"1,4",2068,1862,0,460,10,10,7.054580e-12,magLayout_4.params.csv,0 LSB (proven),2068,0,0,648,1,1.1176,False,8f9cf603725e9adc,write-disabled; legacy 1800 / layout 460; invalid iter 2/2 vs ok/ok
+full-mag-stride-1005,mag-stride,Qt,"1,4",2066,2068,0,475,6,6,0.000000e+00,magLayout_4.invalidIteration.csv,N/A,2066,0,0,81,1,0.1834,False,8ae1c00af4fea1f0,write-disabled; legacy 1800 / layout 475; invalid iter 2/1 vs 2/1
+full-mag-stride-100919,mag-stride,Qt,"1,4",2066,2068,0,1576,12,12,6.065480e-12,magLayout_1.params.csv,0 LSB (proven),2066,0,0,81,1,0.5445,False,ea3f4d1ed10cf485,write-disabled; legacy 1800 / layout 1576; invalid iter 3/ok vs ok/ok
+full-repair-mag-1005,repairMag,Qt,"1,4",2066,2068,0,473,9,9,1.110220e-16,repairMag_1.params.csv,0 LSB (proven),2066,0,0,57,1,0.3883,False,4f5ca36c3bf765ff,none
+full-detect-dynamic-1005,detectDynamic,Qt,"1,4",2066,2068,0,156,5,5,7.496870e-14,detectDynamic_1.metrics.csv,N/A,2066,0,0,57,1,0.3883,False,4f5ca36c3bf765ff,borrowed box rotation; not worn procedure
+full-basic-150848,basic,Qt,0-26,120,122,0,120,55,55,0.000000e+00,basic_9.metrics.csv,N/A,120,0,0,557,1,0.1830,False,654d3719b63997cd,none
+full-detect-static-150848,detectStatic,Qt,0-26,2319,2321,6,299,55,55,2.930990e-14,detectStatic_25.metrics.csv,N/A,2319,0,0,557,1,0.2809,False,93ab86268634adb6,none
+full-repair-acc-150848,repairAcc,Qt,0-26,2319,2321,6,299,109,109,8.881780e-16,repairAcc_10.corrected.csv,0 LSB (proven),2319,0,0,557,1,0.2809,False,93ab86268634adb6,none
+full-repair-gyr-150848,repairGyr,Qt,0-26,2319,2321,0,300,82,82,4.336810e-18,repairGyr_7.params.csv,0 LSB (proven),2319,0,0,557,1,0.2809,False,93ab86268634adb6,none
+full-gyr24000-sel-152121,gyr24000-sel,Qt,0-26,1082,1903,4,386,2,2,0.000000e+00,gyr24000.mask.csv,N/A,1082,0,0,18488,33,1.7680,False,72ea8456e2a82340,partial early stop; selection parity only
+full-gyr24000-152428,gyr24000,Qt,0-26,19579,35948,24,1405,109,109,4.884980e-15,gyr24000_3.params.csv,0 LSB (proven),19579,0,0,881,2,1.8713,False,24b1f8e6801e8580,low-speed guard tripped: 256 rows <= 0.03 rad/s; diagnosis only
+full-gyr24000-sel-152428,gyr24000-sel,Qt,0-26,19579,35948,24,1405,2,2,0.000000e+00,gyr24000.mask.csv,N/A,19579,0,0,881,2,1.8713,False,24b1f8e6801e8580,46 directions counts exact 0
+full-static-qt-180112,static,Qt,0-26,1224,2219,0,1000,82,82,2.997600e-15,static_15.params.csv,0 LSB (proven),1224,0,0,881,2,0.4825,False,b233b8004da0af99,first 5 startup frames missing gloves 0x1fedf caught by guard; complete 1219 rows verified 82/82
+full-acc-qt-180325,acc,Qt,0-26,11019,20764,24,1199,109,109,2.842170e-14,acc_8.corrected.csv,0 LSB (proven),11019,0,0,881,2,2.0615,False,eed10d0f96442177,Qt-native 24 faces; body wrap 1 / glove wrap 4 / backsteps 0
+full-gyr24000-sel-180746,gyr24000-sel,Qt,0-26,7396,13570,24,1277,2,2,0.000000e+00,gyr24000.mask.csv,N/A,7396,0,0,881,2,1.2254,False,f128c1535042b046,74 low-speed rows in 4.2-5.5s motor start gap; guard tripped; body wrap 1 / glove wrap 3 / backsteps 0; 34 dirs exact 0

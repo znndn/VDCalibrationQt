@@ -1,0 +1,6 @@
+mag.mask.csv n=2066 max=0 @(1,1) rmse=0 PASS
+mag_1.invalidIteration.csv n=1 max=0 @(1,1) rmse=0 PASS
+mag_4.invalidIteration.csv n=1 max=0 @(1,1) rmse=0 PASS
+magLayout.mask.csv n=2066 max=0 @(1,1) rmse=0 PASS
+magLayout_1.invalidIteration.csv n=1 max=0 @(1,1) rmse=0 PASS
+magLayout_4.invalidIteration.csv n=1 max=0 @(1,1) rmse=0 PASS

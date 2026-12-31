@@ -27,6 +27,7 @@ struct Session {
     QJsonObject options;
     std::vector<Batch> batches;
     qsizetype size() const;
+    bool captureOk() const;
     void check() const;
     void save(const QString& path) const;
     static Session load(const QString& path);
@@ -41,7 +42,7 @@ class Recorder {
   public:
     Recorder(const QString& file, const Session& meta);
     void append(const Batch& b);
-    void finish();
+    void finish(const QJsonObject& stats = {});
 
   private:
     void write(const QJsonObject& obj);
