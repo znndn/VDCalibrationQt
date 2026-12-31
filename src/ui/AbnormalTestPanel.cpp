@@ -6,9 +6,6 @@ AbnormalTestPanel::AbnormalTestPanel(QWidget* parent)
     : QWidget(parent), ui(new Ui::AbnormalTestPanel) {
     ui->setupUi(this);
 
-    // Match MATLAB standalone radiobutton toggle behavior.
-    ui->noPlotRadio->setAutoExclusive(false);
-
     connect(ui->startDetectButton, &QPushButton::clicked, this, [this]() {
         emit actionTriggered(QStringLiteral("基础检测"));
     });

@@ -150,7 +150,6 @@ Workbench::Workbench(MainWindow& w, Ui::MainWindow& layout) : QObject(&w), windo
     ui.mainToolBar->addSeparator();
     ui.mainToolBar->addActions({open, demo, save});
     ui.mainToolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    widget<QAbstractButton>("noPlotRadio")->setChecked(true);
     connect(ui.rotate3dAction, &QAction::toggled, ui.axes2Placeholder, &PlaceholderCanvas::rotate);
     connect(widget<QListWidget>("chooseNodeListWidget"), &QListWidget::itemSelectionChanged, this,
             [this] {
@@ -389,9 +388,7 @@ void Workbench::showResults() {
     window.setResultBundle(bundle, showTabs);
     updatePlot();
     // 默认以 show_edit + 内嵌结果图窗/量化表为主。用户可通过原有切换按钮全屏查看单图画布。
-    window.setCalibrationCanvasVisible(
-        s.task == "view" ||
-        (!detect.isEmpty() && !widget<QAbstractButton>("noPlotRadio")->isChecked() && finished));
+    window.setCalibrationCanvasVisible(s.task == "view");
 }
 void Workbench::updateLiveCanvas(const Progress& p) {
     if (!session)
