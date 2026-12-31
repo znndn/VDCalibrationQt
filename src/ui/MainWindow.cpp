@@ -146,6 +146,8 @@ void MainWindow::setupStatusWorkspace() {
     m_resultTabs = new QTabWidget(m_statusSplitter);
     m_resultTabs->setDocumentMode(false);
     m_paramTable = new QTableWidget(m_resultTabs);
+    // Motor and angle pages have no table. An unregistered child would cover the plot.
+    m_paramTable->hide();
     m_paramTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_paramTable->setAlternatingRowColors(true);
     m_paramTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -173,6 +175,7 @@ void MainWindow::setInfoState(const QString& text, const QString& state) {
 }
 
 void MainWindow::clearResultBundle() {
+    m_resultTabs->hide();
     m_figureGrids.clear();
     while (m_resultTabs->count() > 0) {
         QWidget* w = m_resultTabs->widget(0);
@@ -233,6 +236,7 @@ void MainWindow::setResultBundle(const vd::ui::ResultBundle& bundle, bool showTa
     m_gateBar->setVisible(!bundle.gates.isEmpty());
 
     // Rebuild figure tabs without deleting m_paramTable.
+    m_resultTabs->hide();
     m_figureGrids.clear();
     while (m_resultTabs->count() > 0) {
         QWidget* w = m_resultTabs->widget(0);
@@ -274,8 +278,7 @@ void MainWindow::setResultBundle(const vd::ui::ResultBundle& bundle, bool showTa
                 } else if (row.at(c) == QStringLiteral("下降")) {
                     item->setForeground(QColor(0x6E, 0x4E, 0x00));
                     item->setBackground(QColor(0xFF, 0xF5, 0xCE));
-                } else if (row.at(c) == QStringLiteral("正常") ||
-                           row.at(c) == QStringLiteral("可预览")) {
+                } else if (row.at(c) == QStringLiteral("正常")) {
                     item->setForeground(QColor(0x14, 0x5A, 0x32));
                 }
                 m_paramTable->setItem(r, c, item);
@@ -283,15 +286,15 @@ void MainWindow::setResultBundle(const vd::ui::ResultBundle& bundle, bool showTa
         }
         m_paramTable->resizeColumnsToContents();
         const int idx = m_resultTabs->addTab(
-            m_paramTable, bundle.isDetection ? QStringLiteral("检测评级表") : QStringLiteral("参数量化表"));
+            m_paramTable, bundle.isDetection ? QStringLiteral("检测评级表") : QStringLiteral("拟合参数表"));
         if (m_resultTabs->tabText(idx) == prevTitle)
             restoreIdx = idx;
     }
 
     const bool visible = showTabs && m_resultTabs->count() > 0;
-    m_resultTabs->setVisible(visible);
     if (visible) {
         m_resultTabs->setCurrentIndex(restoreIdx);
+        m_resultTabs->show();
         m_statusSplitter->setSizes({235, 405});
     }
 }

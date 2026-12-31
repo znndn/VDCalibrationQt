@@ -122,10 +122,11 @@ int main(int argc, char** argv) {
         } else if (action == "fixture") {
             require(QDir().mkpath(path), "不能创建测试目录");
             for (QString task : {"acc", "mag", "repairMag", "basic", "detectStatic",
-                                 "detectDynamic", "repairAcc", "repairGyr", "static", "gyr24000"}) {
+                                 "detectDynamic", "repairAcc", "repairGyr", "static", "gyr24000",
+                                 "motor"}) {
                 QString file = QDir(path).filePath(task + ".vdr");
                 if (!QFile::exists(file))
-                    example(task).save(file);
+                    (task == "motor" ? motorExample(10) : example(task)).save(file);
             }
         } else if (action == "example") {
             for (QString task :

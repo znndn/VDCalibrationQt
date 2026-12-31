@@ -45,6 +45,8 @@ void BodyTopologyWidget::rebuildParts() {
 
     auto addPatch = [&](int nodeId, int dotId, QPolygonF poly, QPointF dot, QString label = {},
                         QPointF labelPos = {}, bool smallDot = false) {
+        if (m_model == vd::SuitType::VDSuit && dotId >= 17)
+            return;
         Part part;
         part.nodeId = nodeId;
         part.dotId = dotId;
@@ -272,12 +274,14 @@ bool BodyTopologyWidget::partOnline(const Part& part) const {
 QColor BodyTopologyWidget::partColor(const Part& part) const {
     const auto& pal = plotPalette();
     const int grade = partGrade(part);
-    if (grade == 2 || grade == 4)
+    if (grade == 2)
         return pal.nodeBad;
     if (grade == 1)
         return pal.nodeWarning;
-    // Normal (0), missing in detection window (3, shown via offline dot), or ungraded (-1)
-    // all follow selection state so body and glove colors always match the legend.
+    if (grade == 3)
+        return pal.nodeMissing;
+    if (grade == 4)
+        return pal.nodeUnknown;
     return m_selected.contains(part.nodeId) ? pal.nodeSelected : pal.nodeUnselected;
 }
 
@@ -330,8 +334,10 @@ void BodyTopologyWidget::paintEvent(QPaintEvent*) {
         if (hovered)
             fill = fill.lighter(115);
 
-        p.setPen(QPen(hovered ? QColor(0x00, 0x3A, 0x66) : QColor(0x1E, 0x1E, 0x1E),
-                      hovered ? 1.8 : 1.0));
+        const bool selectedGrade = partGrade(part) > 0 && m_selected.contains(part.nodeId);
+        p.setPen(QPen(selectedGrade ? pal.nodeSelected
+                                    : hovered ? QColor(0x00, 0x3A, 0x66) : QColor(0x1E, 0x1E, 0x1E),
+                      selectedGrade ? 2.0 : hovered ? 1.8 : 1.0));
         p.setBrush(fill);
 
         if (part.circle) {
@@ -386,9 +392,14 @@ void BodyTopologyWidget::paintEvent(QPaintEvent*) {
     swatch(r1X + 46, row1Y, pal.nodeUnselected, QStringLiteral("未选"), false);
     swatch(r1X + 92, row1Y, pal.nodeWarning, QStringLiteral("下降"), false);
     swatch(r1X + 138, row1Y, pal.nodeBad, QStringLiteral("异常"), false);
-    const double r2X = std::max(6.0, (width() - 110.0) * 0.5);
+    const bool incomplete = m_grades.values().contains(3) || m_grades.values().contains(4);
+    const double r2X = incomplete ? r1X : std::max(6.0, (width() - 110.0) * 0.5);
     swatch(r2X, row2Y, pal.dotOnline, QStringLiteral("在线"), true);
-    swatch(r2X + 56, row2Y, pal.dotOffline, QStringLiteral("离线"), true);
+    swatch(r2X + 46, row2Y, pal.dotOffline, QStringLiteral("离线"), true);
+    if (incomplete) {
+        swatch(r2X + 92, row2Y, pal.nodeMissing, QStringLiteral("缺失"), false);
+        swatch(r2X + 138, row2Y, pal.nodeUnknown, QStringLiteral("无法评级"), false);
+    }
 }
 
 int BodyTopologyWidget::hitTest(const QPoint& pos) const {
@@ -436,6 +447,11 @@ void BodyTopologyWidget::mouseMoveEvent(QMouseEvent* event) {
                                sel ? QStringLiteral("已选") : QStringLiteral("未选"));
         if (!g.isEmpty() && gVal >= 0)
             tip += QStringLiteral("\n评级：%1").arg(g);
+        if (part.dotId != part.nodeId ||
+            std::any_of(m_parts.cbegin(), m_parts.cend(), [&](const Part& p) {
+                return p.nodeId == part.nodeId && p.dotId != p.nodeId;
+            }))
+            tip += QStringLiteral("\n点选手掌或任一手指会联动整手组 %1").arg(part.nodeId);
         QToolTip::showText(event->globalPosition().toPoint(), tip, this);
     } else {
         QToolTip::hideText();

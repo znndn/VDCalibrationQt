@@ -43,12 +43,15 @@ class FigureGridWidget : public QWidget {
     const FigurePageSpec& pageSpec() const { return m_spec; }
 
   private:
+    void showEvent(QShowEvent* event) override;
+    void populatePage();
     void rebuildGrid();
     void showSingle(int index);
     void showGrid();
     void popOut();
 
     FigurePageSpec m_spec;
+    bool m_pending = false;
     bool m_allowPopout = true;
     bool m_rotateEnabled = true;
     int m_currentIndex = -1;

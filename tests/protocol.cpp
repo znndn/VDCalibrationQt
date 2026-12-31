@@ -89,6 +89,35 @@ static void checkFullPairs() {
                 "all byte boundaries");
     }
 }
+static void checkFullEmbeddedPacket() {
+    // Real Full capture: at offset 72 inside an 881-byte frame, 142 bytes
+    // independently passed envelope validation before the second read.
+    for (int width : {10, 15}) {
+        Session s;
+        s.width = width;
+        s.mode = width == 15 ? "qua" : "after";
+        s.nodes = {0, 1};
+        Bytes body = be(1, 1) + be(0x7ffffff, 4) + Bytes(27 * (width == 15 ? 32 : 20), 0) +
+                     char(7);
+        auto nested = command(false, 1, 0xd1, Bytes(131, 4));
+        body.replace(72 - 9, nested.size(), nested);
+        const auto packet = command(false, 255, width == 15 ? 0xcb : 0xc7, body);
+        for (int cut = 1; cut < packet.size(); ++cut) {
+            Decoder d(s);
+            require(d.decode(packet.first(cut), 1, nullptr).empty() && d.parser.frames == 0,
+                    "partial Full frame consumed as nested packet");
+            auto rows = d.decode(packet.sliced(cut), 2, nullptr);
+            require(rows.size() == 1 && rows.front().tail == 7 && !d.bad && !d.missing &&
+                        !d.parser.errors && !d.parser.discarded && d.parser.frames == 1,
+                    "full packet must survive arbitrary read boundaries");
+        }
+        Decoder broken(s);
+        auto corrupt = packet;
+        corrupt.back() ^= 1;
+        require(broken.decode(corrupt + packet, 1, nullptr).size() == 1 && broken.parser.errors,
+                "bad outer checksum still detected, next packet recovered");
+    }
+}
 static void checkReplay() {
     Session s;
     s.nodes = {1, 4};
@@ -123,6 +152,7 @@ static void checkReplay() {
 int main() {
     try {
         checkFullPairs();
+        checkFullEmbeddedPacket();
         checkReplay();
         checkX1ClockColumns(SuitType::VDSuit);
         checkX1ClockColumns(SuitType::DreamsCapX1);

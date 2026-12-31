@@ -4,10 +4,14 @@ param(
     [string]$LocalRoot = 'D:\WorkSpace\VDCalibrationQt\local',
     [string]$Source = "$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717",
     [string]$BinDir = '',
-    [string]$VdwapFile = ''
+    [string]$VdwapFile = '',
+    [switch]$GyrRetestOnly,
+    [ValidateSet('24000','36000')][string]$GyrGear,
+    [ValidatePattern('^COM[0-9]+$')][string]$ConfirmedFullPort
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'field-probe.ps1')
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -51,12 +55,8 @@ $state = @{
     activeDir = ''
     activeTask = ''
     activeProcess = $null
-    lastPreviewFile = ''
-    lastApplyToken = ''
-    lastRestoreToken = ''
-    lastWriteNode = 1
-    lastWriteMode = 'acc-1lsb'
-    lastBackupPath = ''
+    probe = $null
+    probeBusy = $false
     needsRebootAfterVersions = $false
 }
 
@@ -142,7 +142,15 @@ $taskList = @(
     }
 )
 
+if ($GyrGear -and !$GyrRetestOnly) { throw '单档录制须使用只读补采模式' }
+if ($GyrRetestOnly) {
+    if (!$ConfirmedFullPort) { throw '请指定已确认的 Full 串口' }
+    $taskList = @($taskList | Where-Object { $_.Id -in 'gyr24000','gyr36000' })
+    if ($GyrGear) { $taskList = @($taskList | Where-Object { $_.Id -eq "gyr$GyrGear" }) }
+    foreach ($entry in $taskList) { $entry.DoneHint = '结束后按规程停机。请等本档核对完成再换档。' }
+}
 function Find-DefaultBackup {
+    if ($GyrRetestOnly) { return '' }
     $candidates = Get-ChildItem -LiteralPath $LocalRoot -Filter 'original.vdbackup' -Recurse -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending
     if ($candidates) { return $candidates[0].FullName }
@@ -172,7 +180,9 @@ function Detect-Ports([Windows.Forms.ComboBox]$combo) {
         $_.PNPDeviceID -like 'USB\VID_04E2&PID_1410*'
     }
     foreach ($p in $ports) {
-        [void]$combo.Items.Add($p.DeviceID)
+        if (!$GyrRetestOnly -or $p.DeviceID -eq $ConfirmedFullPort) {
+            [void]$combo.Items.Add($p.DeviceID)
+        }
     }
     if ($combo.Items.Count -gt 0) {
         if ($prev -and $combo.Items.Contains($prev)) { $combo.Text = $prev }
@@ -315,7 +325,7 @@ $tabRead.Controls.Add($txtLog)
 # ===== Tab 2: 受控 ±1 LSB 写入/读回/重启/恢复闭环 =====
 $tabWrite = New-Object Windows.Forms.TabPage
 $tabWrite.Text = '  2. 受控写入/读回/恢复闭环 (±1 LSB)  '
-$tabs.TabPages.Add($tabWrite)
+if (!$GyrRetestOnly) { $tabs.TabPages.Add($tabWrite) }
 
 $lblWIntro = New-Object Windows.Forms.Label
 $lblWIntro.SetBounds(16, 14, 965, 42)
@@ -454,10 +464,13 @@ $listView.Add_SelectedIndexChanged({ Update-SelectedPanel })
 $btnRefreshPort.Add_Click({ Detect-Ports $cmbPort; Append-Log "已刷新串口列表 ($($cmbPort.Items.Count) 个 XR21V1410)" })
 
 $btnStart.Add_Click({
-    if ($state.activeProcess) { return }
+    if (!$btnStart.Enabled -or $state.activeProcess -or $state.probeBusy) { return }
     $t = Get-SelectedTask
     if (!$t) { return }
     $port = $cmbPort.Text
+    if ($GyrGear -and $t.Id -ne "gyr$GyrGear") { Append-Log '录制档位不符，已停止'; return }
+    if ($GyrRetestOnly -and ($port -ne $ConfirmedFullPort -or
+        $t.Id -notin 'gyr24000','gyr36000')) { Append-Log '请核对已确认的串口和档位'; return }
     if (!$port) {
         [void][System.Windows.Forms.MessageBox]::Show('未检测到 XR21V1410 (Full) 串口，请确认线缆连接并刷新。')
         return
@@ -489,6 +502,7 @@ $btnStart.Add_Click({
     $state.captureOut = $proc.StandardOutput.ReadToEndAsync()
     $state.captureErr = $proc.StandardError.ReadToEndAsync()
     $state.activeProcess = $proc
+    Reset-FieldPreview
     $state.activeDir = $outDir
     $state.activeTask = $t.Id
     $state.tasks[$t.Id] = @{ status = '采集中'; dir = $outDir; note = '' }
@@ -576,26 +590,57 @@ $btnCompare.Add_Click({
     }
 })
 
-# 写入页事件
-function Update-WriteButtons {
-    $hasPreview = ($state.lastPreviewFile -and (Test-Path -LiteralPath $state.lastPreviewFile))
-    $btnWApply.Enabled = ($hasPreview -and $chkApply.Checked -and $state.lastApplyToken)
-    $btnWRestore.Enabled = ($hasPreview -and $chkRestore.Checked -and $state.lastRestoreToken)
+# 写入页。仅在本次打开的向导中保留实时状态，磁盘历史不能解锁下一步。
+function Test-CurrentProbeAction([string]$Action, [bool]$Confirmed = $false) {
+    return Test-FieldProbeAction $state.probe $Action $cmbPort.Text $txtBk.Text `
+        ([int]$numNode.Value) $cmbWMode.Text $Confirmed `
+        ([bool]($state.activeProcess -or $state.probeBusy -or $state.needsRebootAfterVersions))
 }
+function Update-WriteButtons {
+    $locked = $state.probeBusy -or ($state.probe -and $state.probe.phase -notin 'previewed','complete')
+    $canRead = !$locked -and !$state.activeProcess
+    foreach ($control in @($cmbPort, $btnRefreshPort, $txtBk, $btnBrowseBk, $numNode, $cmbWMode)) {
+        $control.Enabled = $canRead
+    }
+    $btnStart.Enabled = $canRead
+    $btnWPreview.Enabled = Test-CurrentProbeAction preview
+    $chkApply.Enabled = Test-CurrentProbeAction apply $true
+    $chkRestore.Enabled = Test-CurrentProbeAction restore $true
+    $btnWApply.Enabled = Test-CurrentProbeAction apply $chkApply.Checked
+    $btnWRestore.Enabled = Test-CurrentProbeAction restore $chkRestore.Checked
+    $btnWVerify.Enabled = Test-CurrentProbeAction verify
+    $btnWFinal.Enabled = Test-CurrentProbeAction final
+}
+function Reset-FieldPreview {
+    if ($state.probe -and $state.probe.phase -in 'previewed','complete') {
+        $state.probe = $null
+        $chkApply.Checked = $false
+        $chkRestore.Checked = $false
+        $txtWPreview.Clear()
+        $lblWStatus.Text = '目标已变化，请重新核对备份并生成预览。'
+    }
+    Update-WriteButtons
+}
+$cmbPort.Add_TextChanged({ Reset-FieldPreview })
+$txtBk.Add_TextChanged({ Reset-FieldPreview })
+$numNode.Add_ValueChanged({ Reset-FieldPreview })
+$cmbWMode.Add_SelectedIndexChanged({ Reset-FieldPreview })
 $chkApply.Add_CheckedChanged({ Update-WriteButtons })
 $chkRestore.Add_CheckedChanged({ Update-WriteButtons })
 $btnBrowseBk.Add_Click({
     $dlg = New-Object Windows.Forms.OpenFileDialog
-    $dlg.Filter = 'Backup (*.vdbackup)|*.vdbackup|All (*.*)|*.*'
+    $dlg.Filter = 'Backup (*.vdbackup)|*.vdbackup'
     $dlg.InitialDirectory = $LocalRoot
     if ($dlg.ShowDialog() -eq 'OK') { $txtBk.Text = $dlg.FileName }
 })
 
 function Run-WriteTool([string[]]$argList) {
-    $exe = Join-Path $BinDir 'vdwritetest.exe'
     $psi = New-Object Diagnostics.ProcessStartInfo
-    $psi.FileName = $exe
-    $psi.Arguments = ($argList | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '
+    $psi.FileName = Join-Path $BinDir 'vdwritetest.exe'
+    $psi.Arguments = ($argList | ForEach-Object {
+        if (!$_ -or $_ -match '["\r\n]' -or $_.EndsWith('\')) { throw '工具参数无效' }
+        '"' + $_ + '"'
+    }) -join ' '
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
@@ -604,123 +649,123 @@ function Run-WriteTool([string[]]$argList) {
     $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
     $psi.EnvironmentVariables['PATH'] = $env:PATH
     $p = [Diagnostics.Process]::Start($psi)
-    $stdout = $p.StandardOutput.ReadToEnd()
-    $stderr = $p.StandardError.ReadToEnd()
-    $p.WaitForExit()
-    return @{ Code = $p.ExitCode; Out = $stdout; Err = $stderr }
+    try {
+        $out = $p.StandardOutput.ReadToEndAsync()
+        $err = $p.StandardError.ReadToEndAsync()
+        $p.WaitForExit()
+        return @{ Code = $p.ExitCode; Out = $out.GetAwaiter().GetResult(); Err = $err.GetAwaiter().GetResult() }
+    } finally { $p.Dispose() }
 }
 
 $btnWPreview.Add_Click({
-    $port = $cmbPort.Text
-    $bk = $txtBk.Text
-    if (!$port -or !(Test-Path -LiteralPath $bk)) {
-        [void][System.Windows.Forms.MessageBox]::Show('请先确认串口与有效的 .vdbackup 原始备份。')
-        return
-    }
-    $node = [int]$numNode.Value
-    $mode = $cmbWMode.Text
-    $outDir = Join-Path $LocalRoot ("writetest-preview-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-    $res = Run-WriteTool @('preview', '--confirmed-full', $port, '--backup', $bk, '--node', "$node", '--mode', $mode, '--out-dir', $outDir)
-    $txtWPreview.Text = $res.Out + $(if ($res.Err) { "`r`n[ERR] " + $res.Err } else { '' })
-    if ($res.Code -eq 0) {
-        $state.lastPreviewFile = Join-Path $outDir 'preview.json'
-        $state.lastBackupPath = $bk
-        $state.lastWriteNode = $node
-        $state.lastWriteMode = $mode
-        $meta = Get-Content -LiteralPath $state.lastPreviewFile -Raw -Encoding UTF8 | ConvertFrom-Json
-        $state.lastApplyToken = [string]$meta.apply_token
-        $state.lastRestoreToken = [string]$meta.restore_token
-        $chkApply.Checked = $false
-        $chkRestore.Checked = $false
-        $lblWStatus.Text = "状态: 预览成功（0 字节写入）。请核对差异并手动勾选确认后再执行写入。"
-    } else {
-        $state.lastPreviewFile = ''
-        $state.lastApplyToken = ''
-        $state.lastRestoreToken = ''
-        $lblWStatus.Text = "状态: 预览失败 (code=$($res.Code))，未写入设备。"
-    }
-    Update-WriteButtons
-})
-
-$btnWApply.Add_Click({
-    $port = $cmbPort.Text
-    $outDir = Join-Path $LocalRoot ("writetest-apply-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-    $res = Run-WriteTool @(
-        'apply', '--confirmed-full', $port, '--backup', $state.lastBackupPath,
-        '--plan', $state.lastPreviewFile, '--confirm-token', $state.lastApplyToken,
-        '--operator-confirmed', 'YES', '--receipt-dir', $outDir
-    )
-    $txtWPreview.AppendText("`r`n--- APPLY ---`r`n" + $res.Out + $res.Err)
+    if (!(Test-CurrentProbeAction preview)) { return }
+    $state.probeBusy = $true
+    $state.probe = $null
     $chkApply.Checked = $false
-    if ($res.Code -eq 0) {
-        $lblWStatus.Text = "状态: ±1 LSB 写入并自动读回/retest 通过！请重启控制器电源，然后点【3. 重启后只读校验】。"
-        $state.tasks['write-apply'] = @{ status = '通过'; dir = $outDir; note = "$($state.lastWriteMode) node=$($state.lastWriteNode)" }
-        Save-SessionState
-    } else {
-        $lblWStatus.Text = "状态: 写入异常 (code=$($res.Code))！已立即停止，请保留回执与原始备份。"
-    }
-    Update-WriteButtons
-})
-
-$btnWVerify.Add_Click({
-    $port = $cmbPort.Text
-    if (!$port -or !$state.lastPreviewFile) {
-        [void][System.Windows.Forms.MessageBox]::Show('请先完成预览与写入。')
-        return
-    }
-    $outFile = Join-Path $LocalRoot ("writetest-verify-reboot-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.json')
-    $res = Run-WriteTool @(
-        'verify', '--confirmed-full', $port, '--backup', $state.lastBackupPath,
-        '--node', "$($state.lastWriteNode)", '--expected', $state.lastPreviewFile, '--out-file', $outFile
-    )
-    $txtWPreview.AppendText("`r`n--- VERIFY (REBOOT) ---`r`n" + $res.Out + $res.Err)
-    if ($res.Code -eq 0 -and $res.Out -match 'READBACK_AFTER_MATCH=TRUE') {
-        $lblWStatus.Text = "状态: 重启后只读校验通过（参数已持久生效且未波及其他节点）！请勾选确认并点【4. 恢复至原始备份】。"
-        $state.tasks['write-reboot-verify'] = @{ status = '通过'; dir = $outFile; note = 'after matches 0 LSB' }
-        Save-SessionState
-    } else {
-        $lblWStatus.Text = "状态: 重启后校验未匹配 expected_after，请查看详情！"
-    }
-})
-
-$btnWRestore.Add_Click({
-    $port = $cmbPort.Text
-    $outDir = Join-Path $LocalRoot ("writetest-restore-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-    $res = Run-WriteTool @(
-        'restore', '--confirmed-full', $port, '--backup', $state.lastBackupPath,
-        '--plan', $state.lastPreviewFile, '--confirm-token', $state.lastRestoreToken,
-        '--operator-confirmed', 'YES', '--receipt-dir', $outDir
-    )
-    $txtWPreview.AppendText("`r`n--- RESTORE ---`r`n" + $res.Out + $res.Err)
     $chkRestore.Checked = $false
-    if ($res.Code -eq 0) {
-        $lblWStatus.Text = "状态: 恢复并读回/retest 成功！请点击【5. 最终基线校验】确认与原备份 0 LSB 一致。"
-        $state.tasks['write-restore'] = @{ status = '通过'; dir = $outDir; note = 'restored to baseline' }
-        Save-SessionState
-    } else {
-        $lblWStatus.Text = "状态: 恢复异常 (code=$($res.Code))！立即停止并保留回执与原始备份。"
-    }
+    $txtWPreview.Clear()
     Update-WriteButtons
+    try {
+        $bk = $txtBk.Text
+        if (!(Test-Path -LiteralPath $bk -PathType Leaf)) { throw '请先选取原始备份' }
+        $node = [int]$numNode.Value
+        $port = $cmbPort.Text
+        $mode = $cmbWMode.Text
+        $dir = Join-Path $LocalRoot ("writetest-preview-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+        $res = Run-WriteTool @('preview','--confirmed-full',$port,'--backup',$bk,
+                              '--node',"$node",'--mode',$mode,'--out-dir',$dir)
+        $txtWPreview.Text = $res.Out + $res.Err
+        if ($res.Code -ne 0) { throw "预览失败 ($($res.Code))" }
+        $path = Join-Path $dir 'preview.json'
+        $meta = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($meta.version -ne 2 -or !$meta.probe_id -or $meta.node_id -ne $node -or
+            $meta.group_root -ne $node -or $meta.mode -cne $mode -or !$meta.apply_token -or
+            !$meta.restore_token -or $meta.backup_sha256 -ne (Get-FileSha256Short $bk)) {
+            throw '当前备份或预览目标不一致，请核对工具版本和备份'
+        }
+        $state.probe = @{ phase = 'previewed'; backup = $bk; port = $port; node = $node
+                          mode = $mode; path = $path; meta = $meta; hash = Get-FileSha256Short $path }
+        $lblWStatus.Text = '预览完成，未写入。请核对目标、原备份与差异，取得本次明确确认后再操作。'
+    } catch {
+        $lblWStatus.Text = "未写入。$($_.Exception.Message)"
+    } finally {
+        $state.probeBusy = $false
+        Update-WriteButtons
+    }
 })
 
-$btnWFinal.Add_Click({
-    $port = $cmbPort.Text
-    $bk = $txtBk.Text
-    if (!$port -or !(Test-Path -LiteralPath $bk)) { return }
-    $outFile = Join-Path $LocalRoot ("writetest-verify-baseline-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.json')
-    $res = Run-WriteTool @(
-        'verify', '--confirmed-full', $port, '--backup', $bk,
-        '--node', "$([int]$numNode.Value)", '--out-file', $outFile
-    )
-    $txtWPreview.AppendText("`r`n--- VERIFY (BASELINE) ---`r`n" + $res.Out + $res.Err)
-    if ($res.Code -eq 0 -and $res.Out -match 'READBACK_BASELINE_MATCH=TRUE') {
-        $lblWStatus.Text = "状态: 最终基线校验通过（全组与原始 .vdbackup 0 LSB 完全一致，闭环完成）！"
-        $state.tasks['write-final-baseline'] = @{ status = '通过'; dir = $outFile; note = 'baseline 0 LSB' }
-        Save-SessionState
-    } else {
-        $lblWStatus.Text = "状态: 最终基线校验存在差异，请立即检查！"
+function Invoke-FieldProbeStep([string]$Action) {
+    $probe = $state.probe
+    $write = $Action -in 'apply','restore'
+    $confirmed = if ($Action -eq 'apply') { $chkApply.Checked } else { $chkRestore.Checked }
+    if (!(Test-CurrentProbeAction $Action $confirmed)) { return }
+    if ($Action -eq 'verify') {
+        $answer = [Windows.Forms.MessageBox]::Show('操作员是否已确认控制器重新上电并完成配对？',
+            '重启后只读校验', [Windows.Forms.MessageBoxButtons]::YesNo,
+            [Windows.Forms.MessageBoxIcon]::Question, [Windows.Forms.MessageBoxDefaultButton]::Button2)
+        if ($answer -ne 'Yes') { return }
     }
-})
+    $state.probeBusy = $true
+    $chkApply.Checked = $false
+    $chkRestore.Checked = $false
+    Update-WriteButtons
+    $out = Join-Path $LocalRoot ("writetest-$Action-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+    $task = @{ apply='write-apply'; verify='write-reboot-verify'; restore='write-restore'; final='write-final-baseline' }[$Action]
+    if ($Action -eq 'apply') {
+        foreach ($name in 'write-apply','write-reboot-verify','write-restore','write-final-baseline') {
+            $state.tasks.Remove($name)
+        }
+    }
+    try {
+        if ((Get-FileSha256Short $probe.path) -cne $probe.hash -or
+            (Get-FileSha256Short $probe.backup) -ne $probe.meta.backup_sha256) {
+            throw '备份或预览文件已改变'
+        }
+        $common = @('--confirmed-full', $probe.port, '--backup', $probe.backup)
+        if ($write) {
+            $key = $Action + '_token'
+            $argv = @($Action) + $common + @('--plan', $probe.path, '--confirm-token', $probe.meta.$key,
+                      '--operator-confirmed', 'YES', '--receipt-dir', $out)
+            $probe.meta.$key = ''
+            $reportPath = Join-Path $out 'receipt.json'
+        } else {
+            $out += '.json'
+            $reportPath = $out
+            $argv = @('verify') + $common + @('--node', "$($probe.node)", '--expected', $probe.path, '--out-file', $out)
+            if ($Action -eq 'final') { $argv += '--baseline' }
+        }
+        $state.tasks[$task] = @{ status='进行中'; dir=$out; note="probe=$($probe.meta.probe_id) node=$($probe.node)" }
+        Save-SessionState
+        $res = Run-WriteTool $argv
+        $txtWPreview.AppendText("`r`n--- $Action ---`r`n" + $res.Out + $res.Err)
+        if ($res.Code -ne 0) { throw "校验未通过 ($($res.Code))" }
+        $report = Get-Content -LiteralPath $reportPath -Encoding UTF8 -Raw | ConvertFrom-Json
+        if (!(Test-FieldProbeReport $probe $Action $report)) { throw '回执与本次操作或整组预期值不一致' }
+        $probe.phase = @{ apply='applied'; verify='verified'; restore='restored'; final='complete' }[$Action]
+        $lblWStatus.Text = @{
+            apply='本组写入、读回和复测通过。请按现场规程重启控制器后再点【3. 重启后只读校验】。'
+            verify='本组重启后读回符合预期。请单独确认本次恢复至原始备份。'
+            restore='恢复、读回和复测通过。请点【5. 最终基线校验】。'
+            final='最终校验通过，本次目标组全部节点与原始备份一致。'
+        }[$Action]
+        $state.tasks[$task].status = '通过'
+        Save-SessionState
+    } catch {
+        $probe.phase = 'blocked'
+        $probe.meta.apply_token = ''
+        $probe.meta.restore_token = ''
+        $lblWStatus.Text = "已停止。$($_.Exception.Message)。请保留回执与原备份，先人工核对设备状态。"
+        $state.tasks[$task] = @{ status='异常'; dir=$out; note="probe=$($probe.meta.probe_id)" }
+        Save-SessionState
+    } finally {
+        $state.probeBusy = $false
+        Update-WriteButtons
+    }
+}
+$btnWApply.Add_Click({ Invoke-FieldProbeStep apply })
+$btnWVerify.Add_Click({ Invoke-FieldProbeStep verify })
+$btnWRestore.Add_Click({ Invoke-FieldProbeStep restore })
+$btnWFinal.Add_Click({ Invoke-FieldProbeStep final })
 
 # 定时器轮询 progress.tsv 与子进程状态
 $timer = New-Object Windows.Forms.Timer
@@ -751,7 +796,8 @@ $timer.Add_Tick({
                     $banner.BackColor = [Drawing.Color]::FromArgb(204, 242, 214)
                     $banner.ForeColor = [Drawing.Color]::FromArgb(15, 95, 40)
                     if ($tid -like 'gyr*') {
-                        $banner.Text = "初始化完成！匀速旋转中: $faces / 24 面"
+                        $hint = if ($faces -ge 24) { '收集完成，请按规程停机' } elseif ($msg -match '已收集完成') { '请换面' } else { '请保持稳定' }
+                        $banner.Text = "$faces / 24 面    $hint"
                     } elseif ($msg -match '已收集完成') {
                         $banner.Text = "已完成 $faces / 24 面 — 请换面！"
                     } else {
@@ -795,7 +841,7 @@ $timer.Add_Tick({
                 $state.tasks[$tid].status = '已采集'
                 $banner.BackColor = [Drawing.Color]::FromArgb(204, 240, 212)
                 $banner.ForeColor = [Drawing.Color]::FromArgb(20, 95, 45)
-                $banner.Text = "本项采集完成！可点击【MATLAB 双算对照】"
+                $banner.Text = if ($GyrRetestOnly) { '采集完成，请按规程停机并等待核对' } else { '本项采集完成！可点击【MATLAB 双算对照】' }
             }
         } else {
             $state.tasks[$tid].status = '失败'
@@ -805,6 +851,7 @@ $timer.Add_Tick({
         }
         Save-SessionState
         Refresh-TaskList
+        Update-WriteButtons
     }
 })
 $timer.Start()
@@ -816,7 +863,21 @@ $form.Add_FormClosed({
     }
 })
 
+if ($GyrRetestOnly) {
+    $form.Text = 'VDCalibrationQt · Full 角速度补采 · 只读'
+    $lblSafety.Text = '仅 24000 和 36000 两档。请等开始提示，由操作员控制电机。'
+    $btnCompare.Visible = $false
+    $btnSkip.Visible = $false
+    $lblAlready.Text = "仅补采动态 GYR。先做 24000 档，再做 36000 档。`r`n每档 24 面自动结束，无需另测 10 圈。`r`n出现异常时先按现场规程停机，保留记录。"
+    if ($GyrGear) {
+        $form.Text = "VDCalibrationQt · Full 角速度补采 · $GyrGear 档 · 只读"
+        $lblSafety.Text = "仅 $GyrGear 档。请等开始提示，由操作员控制电机。"
+        $lblAlready.Text = "仅补采 $GyrGear 档动态 GYR。先匀速再点开始。`r`n满 24 面自动结束，无需计圈。`r`n出现异常时先按现场规程停机，保留记录。"
+    }
+    $form.Add_Shown({ $listView.Items[0].Selected = $true; Update-SelectedPanel; $form.Activate() })
+}
 Detect-Ports $cmbPort
+Update-WriteButtons
 Refresh-TaskList
 Update-SelectedPanel
 Append-Log "就绪。工具目录: $BinDir"

@@ -172,6 +172,13 @@ QList<Bytes> Parser::feed(const Bytes& chunk, const Profile* replyCodec, SuitTyp
             continue;
         }
         if (i + length > pending.size()) {
+            // Full 的载荷内可能恰好有另一条校验通过的短帧。先等合法长度的外帧
+            // 到齐再验，不能因串口分块而把载荷提前取走。假头最多等一帧。
+            if (fullStreamStride && start == '[' && length > 17 &&
+                length <= 17 + 27 * fullStreamStride && (length - 17) % fullStreamStride == 0) {
+                partial = i;
+                break;
+            }
             if (partial < 0)
                 partial = i;
             ++i;
@@ -209,6 +216,8 @@ Decoder::Decoder(const Session& s)
                                                              : s.mode == "before" ? 0xc6
                                                                                   : 0xc7) {
     s.check();
+    if (model == SuitType::VDSuitFull)
+        parser.fullStreamStride = width == 15 ? 32 : 20;
     // Group frames and roll clocks on physical IDs, even for a one-node selection.
     last.samples.resize(nodeCount(model));
 }

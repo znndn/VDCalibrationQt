@@ -96,7 +96,41 @@ def check_vdr_clock_wraps(vdr_path: pathlib.Path):
     return {"body_wraps": body_wraps, "glove_wraps": glove_wraps, "backsteps": sum(back)}
 
 
-def verify_lsb(mat_dir: pathlib.Path, max_param_err: float):
+def parse_comparison_lsb(lines, max_param_err: float, all_rows_passed: bool):
+    """Use the protocol quantizer's counts, including only active time corrections."""
+    rows = [line for line in lines if line.split()[0].endswith(".params.csv")]
+    if not any("quantized=" in line or "max_lsb=" in line for line in rows):
+        return None
+    seen = set()
+    failed = []
+    nt = max_lsb = 0
+    for line in rows:
+        name = pathlib.Path(line.split()[0]).name.lower()
+        if name in seen:
+            raise ValueError(f"Duplicate parameter result: {name}")
+        seen.add(name)
+        fields = re.findall(r"\b(?:quantized|max_lsb|n)=(\S+)", line)
+        match = re.search(r" quantized=(9|10) max_lsb=(\d+) (PASS|FAIL)(?: first=\(\d+,\d+\))?$", line)
+        if not match or len(fields) != 3 or not fields[0].isdigit() or int(fields[0]) < int(match[1]):
+            raise ValueError(f"Incomplete or mixed parameter comparison format: {name}")
+        nt += int(match[1]) == 10
+        diff = int(match[2])
+        max_lsb = max(max_lsb, diff)
+        if match[3] != "PASS" or diff:
+            failed.append(name)
+    return {
+        "source": "vdtool_compare_log",
+        "estimated": False,
+        "params9_count": 9 * len(seen),
+        "time_count": nt,
+        "max_param_abs_err": max_param_err,
+        "lsb_diff": max_lsb,
+        "passed": all_rows_passed and not failed,
+        "failed_params": failed,
+    }
+
+
+def verify_lsb(mat_dir: pathlib.Path, max_param_err: float, all_rows_passed: bool = True):
     pfiles = sorted(mat_dir.glob("*.params.csv"))
     if not pfiles:
         return None
@@ -117,12 +151,19 @@ def verify_lsb(mat_dir: pathlib.Path, max_param_err: float):
     ok9 = max_param_err * 1e4 < min_d9
     okt = True if nt == 0 else (max_param_err * 1e9 < min_dt)
     return {
+        "source": "legacy_float_estimate",
+        "estimated": True,
+        "limitation": (
+            "Indirect float-error estimate from legacy comparison log and MATLAB CSVs; "
+            "may count disabled time correction for static/gyr nodes."
+        ),
         "params9_count": n9,
         "time_count": nt,
         "max_param_abs_err": max_param_err,
         "min_dist_half_lsb_9": min_d9,
         "min_dist_half_lsb_t": min_dt if nt else None,
         "lsb_diff": 0 if (ok9 and okt) else -1,
+        "passed": ok9 and okt and all_rows_passed,
     }
 
 
@@ -158,7 +199,10 @@ def main():
             max_param = mx
     batches, samples, cap = read_tail_capture(vdr)
     clocks = check_vdr_clock_wraps(vdr)
-    lsb = verify_lsb(pathlib.Path(args.matlab_dir), max_param) if args.matlab_dir else None
+    all_rows_passed = passed == len(lines)
+    lsb = parse_comparison_lsb(lines, max_param, all_rows_passed)
+    if lsb is None and args.matlab_dir:
+        lsb = verify_lsb(pathlib.Path(args.matlab_dir), max_param, all_rows_passed)
     result = {
         "vdr_sha256_16": sha256_prefix(vdr),
         "rows": samples,

@@ -46,6 +46,7 @@ struct NodeFit {
     int id;
     Fit fit;
 };
+struct MagComparison;
 struct Analysis {
     Selection selection;
     std::vector<NodeFit> results;
@@ -56,6 +57,7 @@ struct Analysis {
     QMap<int, qsizetype> lowSpeedRows;
     void checkDynamicSpeed(int id, const Matrix& data);
     Matrix motorInput;
+    std::shared_ptr<const MagComparison> magComparison;
     bool motorSpeedEligible = false;
     bool complete(const Session& s) const {
         return rejected.isEmpty() && lowSpeedRows.isEmpty() && replayComplete(s, selection);

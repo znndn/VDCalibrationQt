@@ -31,6 +31,7 @@ struct ResultBundle {
     QStringList paramHeaders;
     QVector<QStringList> paramRows;
     bool isDetection = false;
+    bool clockWarning = false;
     bool hasResults = false;
 };
 

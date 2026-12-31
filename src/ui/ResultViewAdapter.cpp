@@ -227,10 +227,8 @@ void addNormAnd3DPages(QVector<FigurePageSpec>& pages, const Session& s, const Q
         pages.push_back(std::move(axisPage));
 }
 
-void addMagStridePage(QVector<FigurePageSpec>& pages, const Session& s, const QVector<int>& ids) {
-    if (!((s.task == "mag" && s.mode == "qua") || (s.task == "repairMag" && s.mode == "after")))
-        return;
-    const auto comp = compareMagStride(s);
+void addMagStridePage(QVector<FigurePageSpec>& pages, const Session& s, const QVector<int>& ids,
+                      const MagComparison& comp) {
     const auto& pal = plotPalette();
 
     FigurePageSpec page;
@@ -359,7 +357,8 @@ void addDirectionSpeedPage(QVector<FigurePageSpec>& pages, const Selection& sel)
     pages.push_back(std::move(page));
 }
 
-void buildGates(const Session& s, const Analysis& a, bool isReplay, QVector<GateBadge>& gates) {
+void buildGates(const Session& s, const Analysis& a, bool isReplay, ResultBundle& out) {
+    auto& gates = out.gates;
     if (isReplay)
         gates.push_back({QStringLiteral("离线回放 · 禁止下发"), GateBadge::Kind::Warn,
                          QStringLiteral("回放记录不可直接写入实机")});
@@ -396,44 +395,54 @@ void buildGates(const Session& s, const Analysis& a, bool isReplay, QVector<Gate
     if (!a.rejected.isEmpty())
         gates.push_back({QStringLiteral("未通过节点 %1 个").arg(a.rejected.size()),
                          GateBadge::Kind::Danger, QStringLiteral("存在求解失败或异常节点")});
-    bool hasClockWarn = false;
     for (const auto& w : a.warnings)
         if (w.contains(QStringLiteral("时间倒退")))
-            hasClockWarn = true;
-    if (hasClockWarn)
+            out.clockWarning = true;
+    if (out.clockWarning)
         gates.push_back({QStringLiteral("检测到时钟回跳"), GateBadge::Kind::Danger,
-                         QStringLiteral("请检查原始与入选行时间回跳详情，禁止带时间联合拟合")});
+                         QStringLiteral("请核对原始与入选行。入选时间倒退时停止时间拟合。")});
     if (s.task != "view" && s.task != "motor" && s.task != "angle" && !a.selection.done)
         gates.push_back({QStringLiteral("未达自动结束条件"), GateBadge::Kind::Warn,
                          QStringLiteral("仅作诊断参考")});
-    if (a.complete(s) && s.task != "mag" && !s.options["synthetic"].toBool() &&
-        !s.options["matDecodedOnly"].toBool() && !hasClockWarn && !isReplay &&
-        s.task != "motor") {
-        gates.push_back({QStringLiteral("校验通过"), GateBadge::Kind::Ok,
-                         QStringLiteral("仍需读参备份并在预览中逐次确认后才可写入")});
+    if (out.isDetection) {
+        if (out.nodeGrades.values().contains(2))
+            gates.push_back({QStringLiteral("检测异常"), GateBadge::Kind::Danger, {}});
+        else if (out.nodeGrades.values().contains(1))
+            gates.push_back({QStringLiteral("性能下降"), GateBadge::Kind::Warn, {}});
+        else if (a.complete(s) && !out.nodeGrades.isEmpty() &&
+                 std::all_of(out.nodeGrades.cbegin(), out.nodeGrades.cend(),
+                             [](int grade) { return grade == 0; }))
+            gates.push_back({QStringLiteral("检测正常"), GateBadge::Kind::Ok, {}});
+        return;
     }
     if (gates.isEmpty() && a.complete(s))
         gates.push_back({QStringLiteral("复算完成"), GateBadge::Kind::Ok, {}});
 }
 
-void buildParamTable(const Session& s, const Analysis& a, ResultBundle& out) {
-    if (!a.results.empty()) {
+void buildParamTable(const Session& s, const Analysis& a, bool replay, ResultBundle& out) {
+    if (!a.results.empty() || (!out.isDetection && !a.rejected.isEmpty())) {
+        const bool mag = s.task.contains("mag", Qt::CaseInsensitive);
+        const bool sphere = mag || s.task.contains("acc", Qt::CaseInsensitive);
+        const bool timed = s.width == 15 && s.options["time"].toBool(s.task == "static");
+        const bool readOnly = replay || s.options["synthetic"].toBool() ||
+                              s.options["matDecodedOnly"].toBool();
+        const auto scaleHeader = !sphere ? QStringLiteral("时间比例")
+                                         : mag ? QStringLiteral("半径 (G)") : QStringLiteral("半径 (m/s²)");
         out.paramHeaders = {
             QStringLiteral("节点"),     QStringLiteral("bias X"),   QStringLiteral("bias Y"),
             QStringLiteral("bias Z"),   QStringLiteral("Wxx"),      QStringLiteral("Wyy"),
             QStringLiteral("Wzz"),      QStringLiteral("Wxy"),      QStringLiteral("Wxz"),
-            QStringLiteral("Wyz"),      QStringLiteral("R / Rate"), QStringLiteral("RMSE 前→后"),
+            QStringLiteral("Wyz"),      scaleHeader, QStringLiteral("RMSE 前→后"),
             QStringLiteral("状态"),
         };
-        const bool isSphere = (s.task == "acc" || s.task == "mag" || s.task == "repairAcc" ||
-                               s.task == "repairMag");
         for (const auto& n : a.results) {
             const auto p = n.fit.params();
             QStringList row;
             row << QString::number(n.id);
             for (double v : p)
                 row << QString::number(v, 'g', 7);
-            row << QString::number(isSphere ? n.fit.radius : n.fit.rate, 'g', 8);
+            row << (sphere ? QString::number(n.fit.radius, 'g', 8)
+                           : timed ? QString::number(n.fit.rate, 'g', 12) : QStringLiteral("未启用"));
             if (n.fit.targets.size() == n.fit.input.rows() && n.fit.input.rows() > 0) {
                 row << QStringLiteral("%1 → %2")
                            .arg(n.fit.rmse(false), 0, 'g', 4)
@@ -442,8 +451,10 @@ void buildParamTable(const Session& s, const Analysis& a, ResultBundle& out) {
                 row << QStringLiteral("—");
             }
             row << (a.lowSpeedRows.contains(n.id) ? QStringLiteral("低速拦截")
-                    : s.task == "mag"             ? QStringLiteral("禁写诊断")
-                                                  : QStringLiteral("可预览"));
+                    : s.task == "mag" || !a.complete(s) ? QStringLiteral("禁写诊断")
+                    : out.clockWarning ? QStringLiteral("核对时钟")
+                    : readOnly ? QStringLiteral("只读")
+                               : QStringLiteral("待预览"));
             out.paramRows.push_back(std::move(row));
         }
         for (auto it = a.rejected.cbegin(); it != a.rejected.cend(); ++it) {
@@ -510,7 +521,7 @@ Plot2DSpec buildLiveNodePlot(const Session& s, int id, const DataViewOptions& op
         return spec;
     }
     const int type = opts.dataMenuIndex;
-    if (type >= 3 && s.width < 15) {
+    if (type < 0 || type > 4 || (type >= 3 && s.width < 15)) {
         spec.title = QStringLiteral("本记录无四元数/时间列");
         return spec;
     }
@@ -544,7 +555,7 @@ Plot2DSpec buildLiveNodePlot(const Session& s, int id, const DataViewOptions& op
     qsizetype k = 0;
     for (const auto& b : s.batches) {
         for (const auto& r : b.rows) {
-            if (k++ < start)
+            if (k++ < start || !(r.present & (1u << id)))
                 continue;
             double ss = 0.0;
             for (int j = 0; j < count; ++j) {
@@ -569,9 +580,6 @@ ResultBundle buildResultBundle(const Session& s, const Analysis& a, const QList<
     const auto ids = activeNodes(s, selectedIds);
     const auto& pal = plotPalette();
 
-    buildGates(s, a, isReplay, out.gates);
-    buildParamTable(s, a, out);
-
     // Populate mannequin worst grade per node for detection coloring.
     if (out.isDetection) {
         for (auto it = a.extra.cbegin(); it != a.extra.cend(); ++it) {
@@ -589,6 +597,9 @@ ResultBundle buildResultBundle(const Session& s, const Analysis& a, const QList<
             out.nodeGrades[it.key()] = worst;
         }
     }
+
+    buildGates(s, a, isReplay, out);
+    buildParamTable(s, a, isReplay, out);
 
     // 1. DataView multi-node subplot grid
     if (s.task == "view") {
@@ -612,17 +623,35 @@ ResultBundle buildResultBundle(const Session& s, const Analysis& a, const QList<
         const QStringList titles{QStringLiteral("力速度原始数据"), QStringLiteral("角速度原始数据"),
                                  QStringLiteral("磁感应原始数据")};
         const QStringList units{QStringLiteral("m/s²"), QStringLiteral("rad/s"), QStringLiteral("G")};
+        // A held glove value is useful in the decoder but is not a fresh measurement.
+        QMap<int, Matrix> fresh;
+        for (int id : ids) {
+            const auto pos = s.nodes.indexOf(id);
+            Matrix data(a.selection.accepted, 9);
+            int count = 0;
+            size_t index = 0;
+            for (const auto& batch : s.batches)
+                for (const auto& row : batch.rows) {
+                    if (!a.selection.mask.at(index++) || !(row.present & (1u << id)))
+                        continue;
+                    const auto& sample = row.samples.at(pos);
+                    for (int c = 0; c < 9; ++c)
+                        data(count, c) = sample[c];
+                    ++count;
+                }
+            if (count) {
+                data.conservativeResize(count, 9);
+                fresh.insert(id, std::move(data));
+            }
+        }
         for (int kind = 0; kind < 3; ++kind) {
             FigurePageSpec page;
             page.tabTitle = titles.at(kind);
             page.windowTitle = titles.at(kind);
             for (int id : ids) {
-                Matrix mat;
-                try {
-                    mat = samples(s, a.selection, id, kind * 3, 3);
-                } catch (...) {
+                const auto it = fresh.constFind(id);
+                if (it == fresh.cend())
                     continue;
-                }
                 FigureItem item;
                 item.kind = FigureItem::Kind::Plot2D;
                 item.label = nodeTitle(s, id) + QStringLiteral(" ") + titles.at(kind);
@@ -634,7 +663,7 @@ ResultBundle buildResultBundle(const Session& s, const Analysis& a, const QList<
                     Series2D ser;
                     ser.name = xyz.at(c);
                     ser.color = pal.seriesColor(c);
-                    ser.y = colToVec(mat, c);
+                    ser.y = colToVec(it.value(), 3 * kind + c);
                     item.spec2D.series.push_back(std::move(ser));
                 }
                 page.items.push_back(std::move(item));
@@ -905,21 +934,22 @@ ResultBundle buildResultBundle(const Session& s, const Analysis& a, const QList<
             const bool timeOn = s.options["time"].toBool();
             const QStringList segNames{QStringLiteral("8k"), QStringLiteral("24k"),
                                        QStringLiteral("36k"), QStringLiteral("静止")};
-            QMap<int, Fit> fitMap;
+            std::array<Selection, 4> selected;
+            QMap<int, const Fit*> fitMap;
             for (const auto& n : a.results)
-                fitMap.insert(n.id, n.fit);
+                fitMap.insert(n.id, &n.fit);
 
             for (int k = 0; k < 4; ++k) {
                 if (!segs[k])
                     continue;
-                const auto sel = selectSamples(*segs[k]);
+                selected[k] = selectSamples(*segs[k]);
                 QMap<int, Matrix> rawMap, corrMap;
                 QMap<int, double> targets;
                 for (int id : ids) {
                     if (!fitMap.contains(id))
                         continue;
-                    const auto& f = fitMap.value(id);
-                    const Matrix raw = samples(*segs[k], sel, id, 3, 3);
+                    const auto& f = *fitMap.value(id);
+                    const Matrix raw = samples(*segs[k], selected[k], id, 3, 3);
                     const Matrix corr = (raw * f.w).rowwise() + f.bias.transpose();
                     rawMap[id] = raw;
                     corrMap[id] = corr;
@@ -937,13 +967,12 @@ ResultBundle buildResultBundle(const Session& s, const Analysis& a, const QList<
                 for (int id : ids) {
                     if (!fitMap.contains(id))
                         continue;
-                    const double rate = fitMap.value(id).rate;
+                    const double rate = fitMap.value(id)->rate;
                     QVector<double> realT, sensorT, calibT;
                     for (int k = 0; k < 4; ++k) {
                         if (!segs[k])
                             continue;
-                        const auto sel = selectSamples(*segs[k]);
-                        const Matrix tm = samples(*segs[k], sel, id, 9, 2);
+                        const Matrix tm = samples(*segs[k], selected[k], id, 9, 2);
                         if (tm.rows() == 0)
                             continue;
                         const double h0 = tm(0, 0), s0 = tm(0, 1);
@@ -1025,8 +1054,8 @@ ResultBundle buildResultBundle(const Session& s, const Analysis& a, const QList<
             addDirectionSpeedPage(out.pages, a.selection);
     }
 
-    // Extra MAG stride dual-path comparison tab (always appended for mag / repairMag)
-    addMagStridePage(out.pages, s, ids);
+    if (a.magComparison)
+        addMagStridePage(out.pages, s, ids, *a.magComparison);
     return out;
 }
 

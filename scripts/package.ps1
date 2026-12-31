@@ -96,14 +96,15 @@ try {
     $env:QT_QPA_PLATFORM = 'offscreen'
     Invoke-DemoGui '--smoke-test'
     $tool = "$check\app\vdtool.exe"
-    foreach ($task in 'acc','mag','repairMag','gyroCombined','static','repairGyr','repairAcc','gyr24000','basic','detectStatic','detectDynamic') {
+    foreach ($task in 'acc','mag','repairMag','gyroCombined','static','repairGyr','repairAcc','gyr24000','basic','detectStatic','detectDynamic','motor') {
         $recording = "$check\app\examples\$task.vdr"
         Invoke-DemoGui "--replay-test app\examples\$task.vdr ui-$task"
         & $tool replay $recording "$check\cli-$task" | Out-Null
         if ($LASTEXITCODE) { throw "Replay failed for $task" }
         $items=@("$task.mask.csv")
         $token=if($task -in 'basic','detectStatic','detectDynamic'){'grade'}else{'params'}
-        $items+=@("$($task)_1.$token.csv","$($task)_4.$token.csv")
+        if ($task -eq 'motor') { $items+=@('motor_1.result.csv','motor_1.metrics.csv','motor.input.csv') }
+        else { $items+=@("$($task)_1.$token.csv","$($task)_4.$token.csv") }
         if($token -eq 'grade'){ $items+="$task.feedback.txt" }
         foreach ($item in $items) {
             if ((Get-FileHash "$check\cli-$task\$item").Hash -ne (Get-FileHash "$check\ui-$task\$item").Hash) {

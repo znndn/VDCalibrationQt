@@ -16,6 +16,18 @@ struct DeviceInfo {
 struct Progress {
     QString message;
     int rows = 0, selected = 0, faces = 0, initialized = 0;
+    int goal = 0, active = 0;
+    std::vector<int> counts;
+    // Capture batches and UI updates have different boundaries.
+    void snapshot(const Selection& s) {
+        message = s.message;
+        faces = s.faces;
+        initialized = s.initialized;
+        selected = s.accepted;
+        active = s.active;
+        goal = s.goal;
+        counts = s.counts;
+    }
     qint64 frames = 0, errors = 0, gaps = 0, backlog = 0;
     double ms = 0;
     Batch recent;

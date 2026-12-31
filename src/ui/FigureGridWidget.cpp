@@ -79,6 +79,20 @@ FigureGridWidget::FigureGridWidget(QWidget* parent, bool allowPopout)
 void FigureGridWidget::setPage(FigurePageSpec spec) {
     m_spec = std::move(spec);
     m_currentIndex = -1;
+    // A Full replay can have hundreds of plots. Instantiate only the visible tab.
+    m_pending = true;
+    if (isVisible() || !m_allowPopout)
+        populatePage();
+}
+
+void FigureGridWidget::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    if (m_pending)
+        populatePage();
+}
+
+void FigureGridWidget::populatePage() {
+    m_pending = false;
     rebuildGrid();
     if (m_spec.items.size() == 1)
         showSingle(0);
@@ -87,6 +101,7 @@ void FigureGridWidget::setPage(FigurePageSpec spec) {
 }
 
 void FigureGridWidget::clearPage(const QString& message) {
+    m_pending = false;
     m_spec = {};
     m_currentIndex = -1;
     rebuildGrid();

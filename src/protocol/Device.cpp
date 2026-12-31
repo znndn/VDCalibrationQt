@@ -321,16 +321,13 @@ Session Device::collect(Session s, QString path, std::atomic_int& stop,
             }
             record(std::move(b));
             auto& state = selector.result();
-            p.message = state.message;
-            p.faces = state.faces;
-            p.initialized = state.initialized;
-            p.selected = state.accepted;
             p.frames = decoder.parser.frames;
             p.errors = decoder.parser.errors + decoder.bad;
             p.gaps = decoder.missing;
             p.ms = std::max(p.ms, elapsed.nsecsElapsed() / 1e6);
             if (t.elapsed() - lastUi >= 100 || state.done) {
                 lastUi = t.elapsed();
+                p.snapshot(state);
                 progress(p);
                 p.recent.rows.clear();
             }

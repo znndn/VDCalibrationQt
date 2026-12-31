@@ -4,9 +4,13 @@
 #include <QObject>
 #include <QThread>
 #include <memory>
+#include <optional>
 class MainWindow;
 class QMenu;
 class QTimer;
+namespace vd::ui {
+struct ResultBundle;
+}
 namespace Ui {
 class MainWindow;
 }
@@ -28,7 +32,6 @@ class Workbench : public QObject {
     QString mode = "qua";
     std::shared_ptr<vd::Session> session;
     std::shared_ptr<vd::Analysis> analysis;
-    std::unique_ptr<vd::Selector> liveSelector;
     QVector<Eigen::Vector3d> liveMagPoints;
     QMap<int, int> nodeGrades;
     bool busy = false;
@@ -42,6 +45,12 @@ class Workbench : public QObject {
     std::array<std::shared_ptr<vd::Session>, 4> segments;
     std::array<double, 3> measured{};
     int measuredId = -1;
+    struct MotorInputs {
+        QString id, turns;
+        int speed;
+    };
+    std::optional<MotorInputs> savedMotorInputs;
+    void showRecordedMotor(const vd::Session* data);
     QString motorFile;
     void command(std::function<void()> work, std::function<void()> done, bool stream = false);
     void connectDevice();
@@ -55,7 +64,7 @@ class Workbench : public QObject {
     void modeAction(const QString& name);
     void showSession();
     void showResults();
-    void updatePlot();
+    void updatePlot(const vd::ui::ResultBundle* ready = nullptr);
     void updateLiveCanvas(const vd::Progress& p);
     void run(std::function<void()> work, std::function<void()> finished);
     void exportData();

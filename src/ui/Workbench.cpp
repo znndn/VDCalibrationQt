@@ -20,6 +20,8 @@
 #include <QSerialPortInfo>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTabWidget>
+#include <QTableWidget>
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QtConcurrent>
@@ -27,7 +29,7 @@
 #include <numbers>
 using namespace vd;
 
-static Analysis analyzeRecording(const Session& s);
+static Analysis analyzeRecording(const Session& s, bool replay = true);
 
 template <class T> T* Workbench::widget(const char* name) const {
     auto* v = window.findChild<T*>(name);
@@ -196,12 +198,12 @@ bool Workbench::previewAllowed() const { return !busy && source != Source::Live;
 void Workbench::preview() {
     if (!previewAllowed())
         return;
+    showRecordedMotor(nullptr);
     source = Source::Preview;
     segments = {};
     canApply = false;
     session.reset();
     analysis.reset();
-    liveSelector.reset();
     liveMagPoints.clear();
     nodeGrades.clear();
     window.clearResultBundle();
@@ -251,9 +253,8 @@ QList<int> Workbench::ids() const {
             nodes << i;
     return expand(ui.deviceConnectionPanel->currentSuitType(), nodes);
 }
-// Run only on a loaded recording. Keep the displayed fit and write preview on
-// the original path, even when only the diagnostic fit succeeds.
-static Analysis analyzeRecording(const Session& s) {
+// Compute the diagnostic comparison once after recording, outside the rendering path.
+static Analysis analyzeRecording(const Session& s, bool replay) {
     Analysis a;
     try {
         a = analyze(s);
@@ -261,7 +262,15 @@ static Analysis analyzeRecording(const Session& s) {
         a.warnings << QString::fromUtf8(e.what());
     }
     if ((s.task == "mag" && s.mode == "qua") || (s.task == "repairMag" && s.mode == "after")) {
-        const auto c = compareMagStride(s);
+        try {
+            a.magComparison = std::make_shared<MagComparison>(compareMagStride(s));
+        } catch (const std::exception& e) {
+            a.warnings << QString("MAG 对照失败，已保留原始记录。%1").arg(QString::fromUtf8(e.what()));
+            return a;
+        }
+        if (!replay)
+            return a;
+        const auto& c = *a.magComparison;
         QString text =
             QString("MAG 选样对照（仅诊断）  原版 %1 行，按布局 %2 行，交集 %3 行，分歧 %4 行")
                 .arg(c.legacy.accepted)
@@ -310,15 +319,39 @@ void Workbench::offline(const QString& path) {
             showSession();
         });
 }
+void Workbench::showRecordedMotor(const Session* data) {
+    auto* id = widget<QLineEdit>("motorIdEdit");
+    auto* turns = widget<QLineEdit>("circlesNumEdit");
+    auto* speed = widget<QComboBox>("motorSpeedCombo");
+    const bool reading = data && data->task == "motor";
+    if (reading) {
+        if (!savedMotorInputs)
+            savedMotorInputs = MotorInputs{id->text(), turns->text(), speed->currentIndex()};
+        const auto& opts = data->options;
+        id->setText(opts.contains("motorId") ? QString::number(opts["motorId"].toInt()) : QString());
+        turns->setText(opts.contains("circles") ? QString::number(opts["circles"].toInt()) : QString());
+        speed->setCurrentIndex(speed->findText(QString::number(opts["speed"].toInt())));
+    } else if (savedMotorInputs) {
+        id->setText(savedMotorInputs->id);
+        turns->setText(savedMotorInputs->turns);
+        speed->setCurrentIndex(savedMotorInputs->speed);
+        savedMotorInputs.reset();
+    } else
+        return;
+    id->setReadOnly(reading);
+    turns->setReadOnly(reading);
+    speed->setEnabled(!reading);
+}
 void Workbench::showSession() {
     source = Source::Replay;
+    showRecordedMotor(session.get());
     window.setWindowTitle("VDCalibrationQt    离线回放 · 禁止下发");
     window.setPrivilegeLevel(PrivilegeLevel::Factory);
+    auto* list = widget<QListWidget>("chooseNodeListWidget");
+    QSignalBlocker block(list);
     auto* combo = widget<QComboBox>("chooseSuitTypeMenu");
     combo->setCurrentIndex(int(session->model));
     ui.deviceConnectionPanel->setEnabled(false);
-    auto* list = widget<QListWidget>("chooseNodeListWidget");
-    QSignalBlocker block(list);
     for (int i = 0; i < list->count(); ++i)
         list->item(i)->setSelected(session->nodes.contains(i));
     const bool detection = session->task == "basic" || session->task.startsWith("detect") ||
@@ -364,15 +397,13 @@ void Workbench::showResults() {
     } else if (!detect.isEmpty() || s.task == "mag" || s.task == "repairMag" || s.task == "motor" ||
                s.task == "angle" || status.isEmpty()) {
         status = "空闲中...";
-        if (s.task == "mag")
+        if (s.task == "mag" || (s.task == "motor" && !a.motorSpeedEligible))
             infoKind = QStringLiteral("active");
-        else if (finished && s.task != "view")
+        else if (finished && detect.isEmpty() && s.task != "view")
             infoKind = QStringLiteral("ok");
     } else {
         infoKind = QStringLiteral("ok");
     }
-    window.setInfoState(status, infoKind);
-
     vd::ui::DataViewOptions opts;
     opts.dataMenuIndex = widget<QComboBox>("chooseDataMenu")->currentIndex();
     opts.dataLabel = widget<QComboBox>("chooseDataMenu")->currentText();
@@ -383,10 +414,13 @@ void Workbench::showResults() {
     const auto bundle =
         vd::ui::buildResultBundle(s, a, ids(), opts, source == Source::Replay);
     nodeGrades = bundle.nodeGrades;
+    if (infoKind == "ok" && bundle.clockWarning)
+        infoKind = QStringLiteral("active");
+    window.setInfoState(status, infoKind);
     const bool showTabs =
         !recording && (source == Source::Replay || !bundle.pages.isEmpty() || !bundle.paramRows.isEmpty());
     window.setResultBundle(bundle, showTabs);
-    updatePlot();
+    updatePlot(&bundle);
     // 默认以 show_edit + 内嵌结果图窗/量化表为主。用户可通过原有切换按钮全屏查看单图画布。
     window.setCalibrationCanvasVisible(s.task == "view");
 }
@@ -397,21 +431,14 @@ void Workbench::updateLiveCanvas(const Progress& p) {
     const bool faceTask = task == "acc" || task.startsWith("gyr") || task == "repairAcc" ||
                           task == "detectStatic";
     const bool magTask = task == "mag" || task == "repairMag" || task == "detectDynamic";
-    if (liveSelector) {
-        try {
-            liveSelector->add(p.recent);
-        } catch (...) {
-        }
-    }
-    if (faceTask && liveSelector) {
+    if (faceTask && p.goal > 0) {
         const int initGoal = task == "repairAcc" ? 100 : (task == "detectStatic" ? 0 : 200);
         if (p.initialized >= initGoal || task == "detectStatic") {
-            const auto& sel = liveSelector->result();
             vd::ui::FaceGridSpec spec;
-            spec.goal = sel.goal;
-            spec.active = sel.active;
-            spec.faces = sel.faces;
-            spec.counts = QVector<int>(sel.counts.begin(), sel.counts.end());
+            spec.goal = p.goal;
+            spec.active = p.active;
+            spec.faces = p.faces;
+            spec.counts = QVector<int>(p.counts.begin(), p.counts.end());
             spec.title = task == "acc"            ? QStringLiteral("力速度 24 面采集")
                          : task == "repairAcc"    ? QStringLiteral("静态修复 6 面采集")
                          : task == "detectStatic" ? QStringLiteral("静态性能 6 面采集")
@@ -423,7 +450,7 @@ void Workbench::updateLiveCanvas(const Progress& p) {
     }
     if (magTask && !p.recent.rows.empty()) {
         for (const auto& r : p.recent.rows) {
-            if (r.samples.empty())
+            if (r.samples.empty() || !(r.present & (1u << session->nodes.first())))
                 continue;
             const auto& v = r.samples.front();
             liveMagPoints.push_back(Eigen::Vector3d(v[6], v[7], v[8]));
@@ -451,14 +478,14 @@ void Workbench::updateLiveCanvas(const Progress& p) {
     }
     updatePlot();
 }
-void Workbench::updatePlot() {
+void Workbench::updatePlot(const vd::ui::ResultBundle* ready) {
     if (!session || !analysis)
         return;
     auto selected = ids();
     quint32 mask = 0;
-    for (auto& b : session->batches)
-        if (!b.rows.empty())
-            mask |= b.rows.back().present;
+    for (const auto& b : session->batches)
+        for (const auto& row : b.rows)
+            mask |= row.present;
     widget<PlaceholderCanvas>("axes1Placeholder")
         ->topology(session->model, mask, selected, nodeGrades);
     int id = -1;
@@ -524,10 +551,14 @@ void Workbench::updatePlot() {
             vd::ui::DataViewOptions opts;
             opts.dataMenuIndex = widget<QComboBox>("chooseDataMenu")->currentIndex();
             opts.dataLabel = widget<QComboBox>("chooseDataMenu")->currentText();
-            const auto b =
-                vd::ui::buildResultBundle(*session, *analysis, {id}, opts, source == Source::Replay);
-            if (!b.pages.isEmpty() && !b.pages.front().items.isEmpty()) {
-                const auto& first = b.pages.front().items.front();
+            vd::ui::ResultBundle single;
+            if (!ready) {
+                single = vd::ui::buildResultBundle(*session, *analysis, {id}, opts,
+                                                   source == Source::Replay);
+                ready = &single;
+            }
+            if (!ready->pages.isEmpty() && !ready->pages.front().items.isEmpty()) {
+                const auto& first = ready->pages.front().items.front();
                 if (first.kind == vd::ui::FigureItem::Kind::Plot3D)
                     plot->setPlot3D(first.spec3D);
                 else
@@ -588,6 +619,7 @@ void Workbench::action(const QString& name) {
 bool Workbench::replayTest(const QString& path, const QString& dir) {
     try {
         session = std::make_shared<Session>(Session::load(path));
+        const auto originalOptions = session->options;
         analysis = std::make_shared<Analysis>(analyzeRecording(*session));
         showSession();
         QApplication::processEvents();
@@ -595,8 +627,13 @@ bool Workbench::replayTest(const QString& path, const QString& dir) {
                     !ui.axes2Placeholder->isVisible(),
                 "回放未显示状态文本或记录未通过");
         const auto detection = detectionText(*session, *analysis);
+        const auto motor = motorText(*session, *analysis);
         if (!detection.isEmpty())
             require(ui.showEdit->toPlainText().contains(detection), "检测文本未显示");
+        else if (session->task == "motor")
+            require(!motor.isEmpty() && ui.showEdit->toPlainText().contains(motor) &&
+                        analysis->motorInput.rows() > 0 && ui.axes2Placeholder->hasData(),
+                    "电机测速文本或曲线未显示");
         else
             require(!analysis->results.empty() && ui.axes2Placeholder->hasData() &&
                         ui.showEdit->toPlainText().contains(
@@ -608,12 +645,42 @@ bool Workbench::replayTest(const QString& path, const QString& dir) {
         }
         require(ui.tipEdit->toPlainText().section('\n', 0, 0).contains("离线回放"),
                 "最新操作提示未置顶");
+        require(window.m_resultTabs->isVisible() && !window.m_figureGrids.empty() &&
+                    !window.findChild<QWidget*>("noPlotRadio"),
+                "检测结果页或绘图开关状态不符");
+        if (session->task == "motor") {
+            require(!window.m_paramTable->isVisible() &&
+                        widget<QComboBox>("motorSpeedCombo")->currentText().toInt() ==
+                            session->options.value("speed").toInt() &&
+                        widget<QLineEdit>("motorIdEdit")->text().toInt() ==
+                            session->options.value("motorId").toInt(),
+                    "电机图被遮挡或回放档位与记录不一致");
+        }
+        if (session->options.value("synthetic").toBool()) {
+            // Exercise lazy tab creation and switching back to the original result.
+            auto* tabs = window.m_resultTabs;
+            const auto previous = tabs->currentIndex();
+            for (int i = 0; i < tabs->count(); ++i) {
+                tabs->setCurrentIndex(i);
+                QApplication::processEvents();
+                auto* current = tabs->currentWidget();
+                if (current == window.m_paramTable)
+                    require(window.m_paramTable->isVisible() && window.m_paramTable->rowCount() > 0,
+                            "空结果表");
+                else {
+                    auto* grid = qobject_cast<vd::ui::FigureGridWidget*>(current);
+                    require(grid && grid->hasData() && grid->isVisible(), "空图表页");
+                }
+            }
+            tabs->setCurrentIndex(previous);
+        }
         window.setCalibrationCanvasVisible(true);
         QApplication::processEvents();
         require(ui.axes2Placeholder->isVisible() && ui.axes2Placeholder->hasData(),
                 "无法主动查看已有曲线");
         window.setCalibrationCanvasVisible(false);
         QApplication::processEvents();
+        require(session->options == originalOptions, "界面回放改变了原始记录选项");
         report(dir, *session, *analysis);
         return window.grab().save(dir + "/replay.png");
     } catch (std::exception& e) {
@@ -749,10 +816,10 @@ void Workbench::disconnectDevice() {
     if (busy)
         return;
     auto clear = [this] {
+        showRecordedMotor(nullptr);
         source = Source::None;
         session.reset();
         analysis.reset();
-        liveSelector.reset();
         liveMagPoints.clear();
         nodeGrades.clear();
         window.clearResultBundle();
@@ -879,16 +946,13 @@ void Workbench::start(QString task) {
     auto result = std::make_shared<Analysis>();
     session = display;
     analysis = std::make_shared<Analysis>();
-    liveSelector = std::make_unique<Selector>(meta);
     liveMagPoints.clear();
     nodeGrades.clear();
     window.clearResultBundle();
     window.statusBar()->showMessage("自动录制   " + path);
     const bool view = task == "view";
-    const bool showLiveCanvas = view || task == "acc" || task.startsWith("gyr") || task == "static" ||
-                                task == "mag" || task == "motor" || task.startsWith("repair") ||
-                                task == "detectDynamic";
-    window.setCalibrationCanvasVisible(showLiveCanvas);
+    // Keep the original operating instructions visible. The canvas is available on demand.
+    window.setCalibrationCanvasVisible(view);
     window.setInfoState(QString(), QStringLiteral("active"));
     ui.showEdit->clear();
     if (task == "basic") {
@@ -974,7 +1038,7 @@ void Workbench::start(QString task) {
                             this,
                             [this] { ui.infoTextLabel->setText("正在计算校准参数,请销后..."); },
                             Qt::QueuedConnection);
-                    *result = analyze(*full);
+                    *result = analyzeRecording(*full, false);
                 } else
                     result->selection = selectSamples(*full);
             } catch (std::exception& e) {
@@ -1054,7 +1118,7 @@ void Workbench::finishGyro() {
             analysis = result;
             canApply = source == Source::Live && result->complete(*joined);
             showResults();
-            log(session->options["measured"].toBool() ? "已用当前电机三档实测速度"
+            log(session->options.value("measured").toBool() ? "已用当前电机三档实测速度"
                                                       : "电机实测不全或 ID 变化，本次均用默认速度");
         });
 }
@@ -1065,7 +1129,7 @@ void Workbench::motorParams(bool save) {
             require(session && analysis && session->task == "motor" && !analysis->extra.empty() &&
                         analysis->motorSpeedEligible,
                     "本次电机结果无效或圈数存疑");
-            id = session->options["motorId"].toInt();
+            id = session->options.value("motorId").toInt();
         }
         motorFile =
             QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/motor.json";
@@ -1080,7 +1144,7 @@ void Workbench::motorParams(bool save) {
         auto motor = db[QString::number(id)].toObject();
         if (save) {
             auto& v = analysis->extra.first();
-            auto key = QString::number(session->options["speed"].toInt());
+            auto key = QString::number(session->options.value("speed").toInt());
             if (motor.contains(key) &&
                 QMessageBox::question(&window, "替换本地记录", "确认替换该电机此档的本地速度？",
                                       QMessageBox::Yes | QMessageBox::Cancel,
@@ -1166,7 +1230,7 @@ void Workbench::showPlan(QString operation) {
         } else {
             require(session && analysis && !analysis->results.empty(), "当前无可预览的求解结果");
             QString task = session->task;
-            bool time = session->options["time"].toBool(task == "static");
+            bool time = session->options.value("time").toBool(task == "static");
             fields = task.contains("acc", Qt::CaseInsensitive)   ? 1
                      : task.contains("mag", Qt::CaseInsensitive) ? 4
                                                                  : 2;
