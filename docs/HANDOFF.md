@@ -58,3 +58,10 @@
   - `18:16:39 / 18:16:53 / 18:18:17` 三次 `0x80` 握手无应答（请明日先检查电池电量、控制器电源与 USB 接收器）；
   - 明日直接启动最新向导 `powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\field-guide.ps1` 继续 P2 → P3 → P4；注意 `versions`（`P5`）已通过 17/17 无需重复点击，若点击则测完必须**拔插 USB 接收器 + 重启控制器 5–10 秒**；
   - `scripts/reference.ps1` 默认 `-Source` 在 Windows PowerShell 5.1（无 BOM）下中文路径会被按 GBK 解码，直接调用 `compare.ps1` / `reference.ps1` 时请显式传 `-Source`。
+
+## 2026-12-31 只读现场采样收尾（供后续离线双算接手）
+
+- **状态**：同一台 `VDSuitFull v3 / 60 Hz` 的 **8 / 8 推荐原始输入已全部齐备**（历史复用 `gyr8000` / `gyr24000` + 本轮新采 `static` / `gyr36000` / `motor8000` / `motor24000` / `motor36000` / `detectDynamic`），详见脱敏归档 [docs/evidence/field-session-20261231.md](evidence/field-session-20261231.md) 及本地交接包 `local/field-sessions/20261231-090255-912/HANDOFF.md`。
+- **关键确认**：三档电机 10 圈均为目测参照物（误差不超过 `1/5` 圈）、顺时针、无异常；`R015` 动态磁检距离无法判断、已尽量远离电子设备（两节点均正常，暂不标为穿戴验证）；操作员反馈 `detectDynamic` 10 s 有效转动偏短（未改代码/门限）。
+- **安全状态**：本轮采集 **0 次参数写入 / Reset / 恢复 / `0xf1` 读取**，`COM3` 已释放；所有 27 节点备份 SHA-256 均为 `46A930E5...6778B9`，节点 `1` 与节点 `4` 分组备份均与基线一致。
+- **下一步**：对上述 8 份原始候选执行 MATLAB R2020a 同输入双算、`0 LSB` 量化核验与三档 `gyroCombined`（实测速度 vs 默认回退）；之后再单独确认并执行 `vdwritetest` 受控 `±1 LSB` 写入/读回/重启/恢复闭环。
