@@ -2,6 +2,7 @@
 
 把 VDCalibrationTools 1229.2 的动捕出厂校准流程迁移到 Qt 6 Widgets / C++20。桌面程序默认未连接，从工具栏 **打开记录…** 或 **ACC 示例** 开始。算法用 Eigen 原生执行，日常回放无需 MATLAB。
 
+- [VDSuitFull 单型号交付进度与实机验收计划](docs/FULL-DELIVERY.md)说明了各项功能的验证结果、与 MATLAB 的差异及下一轮测试的目的。
 - 同事试用请看[三分钟演示](docs/DEMO.md)，本地 ZIP 的生成与验包命令见下文。
 - [Full 最新复测与复现命令](docs/evidence/full-laptop-20261231.md)覆盖 24000、36000、手指时钟和磁检。三档联合开关时间修正均已通过同输入计算对照，24000 仍需补一段从首行起节点齐全的记录。原始反例见[早期复核](docs/evidence/verification-20261231.md)。
 - [12 月 30 日实机验收](docs/ACCEPTANCE.md)包含 Full 双路径 MAG、失败轮次、已验证的数值误差及离线复现命令。出厂 MAG 仍禁止下发。
