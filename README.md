@@ -3,7 +3,7 @@
 把 VDCalibrationTools 1229.2 的动捕出厂校准流程迁移到 Qt 6 Widgets / C++20。桌面程序默认未连接，从工具栏 **打开记录…** 或 **ACC 示例** 开始。算法用 Eigen 原生执行，日常回放无需 MATLAB。
 
 - 同事试用请看[三分钟演示](docs/DEMO.md)，本地 ZIP 的生成与验包命令见下文。
-- [12 月 31 日 Full 复核](docs/evidence/verification-20261231.md)包括更新后的 VDWAP、真实三档联合校准、时间回跳和可复跑命令。三档带时间修正尚未通过。
+- [Full 最新复测与复现命令](docs/evidence/full-laptop-20261231.md)覆盖 24000、36000、手指时钟和磁检。三档联合开关时间修正均已通过同输入计算对照，24000 仍需补一段从首行起节点齐全的记录。原始反例见[早期复核](docs/evidence/verification-20261231.md)。
 - [12 月 30 日实机验收](docs/ACCEPTANCE.md)包含 Full 双路径 MAG、失败轮次、已验证的数值误差及离线复现命令。出厂 MAG 仍禁止下发。
 - 公司现场记录保留在[12 月 29 日交接](docs/HANDOFF.md)。[居家交接](docs/HANDOFF-HOME.md)单独列出离线结果、原版疑点和复测顺序。
 - [迁移索引](docs/MAP.md)对应 GUIDE 回调、协议、算法与测试入口。
@@ -13,7 +13,7 @@
 
 | 入口 | 用途与边界 |
 | --- | --- |
-| VDCalibrationQt | 浅色（白底）MATLAB 风格界面：解剖体块节点拓扑（点击联动选择、在线圆点与检测评级着色）、24/6 面采集网格、3D 散点/轨迹（`view([1,1,1])`）、多子图结果标签页（可放大/弹出独立窗口）、比例正交分析、检测阈值色带、电机 2×1 曲线、MAG 双路径对照、结构化门禁条与参数量化表；按原始批次复算、导出报告、导入和导出兼容 MAT。回放禁止下发。 |
+| VDCalibrationQt | 支持节点选择、采集进度、检测评级、拟合参数表、结果曲线、MAG 双路径对照。按原始批次复算、导出报告、导入和导出兼容 MAT。回放禁止下发。 |
 | vdtool | 生成合成记录、回放、MAG 双路径诊断、比较 MATLAB 输出。另有 params、convert 等本地互转命令。 |
 | 常规开发版 | 提供串口工作线程、分组协议、异步录制、备份和写入预览。现场独立工具 vdrecord 仅用于人工确认后的 Full 只读采集，离线测试不调用它。 |
 | 离线试用版 | 单独编译，禁用搜索和连接串口，不构建 vdrecord，不加载本地协议进行解码，不保存本机电机速度。 |
@@ -112,6 +112,8 @@ ctest --test-dir build/offline-release --output-on-failure --no-tests=error
 .\scripts\package.ps1 -Field
 ~~~
 
-脚本按依赖拷贝 x64 Release 运行库，默认从 VD_VCVARS 对应安装目录寻找工具，也可显式提供 -CrtDir 和 -Dumpbin。Eigen 另装时提供 -Eigen 指向含许可文件的源码目录。Qt 6.9.3 的许可文本初次打包下载后按哈希验证，可预先放在 build/deps/qt-licenses。解压到新目录，缩减 PATH，测试 Windows 与 offscreen 平台、11 份 GUI 回放、命令行和 GUI 的报告一致性及 MAT 导入导出。验包通过后在 dist 下保留独立目录、ZIP 和 SHA-256。不要打包整个构建目录。
+迁移工作区时，可给 `build.ps1` 添加 `-BuildSuffix laptop`，对应的测试目录为 `build/release-laptop` 或 `build/offline-release-laptop`。打包也要使用同一后缀，离线版用 `.\scripts\package.ps1 -BuildSuffix laptop`，现场版再加 `-Field`。
+
+脚本按依赖拷贝 x64 Release 运行库，默认从 VD_VCVARS 对应安装目录寻找工具，也可显式提供 -CrtDir 和 -Dumpbin。Eigen 另装时提供 -Eigen 指向含许可文件的源码目录。Qt 6.9.3 的许可文本初次打包下载后按哈希验证，可预先放在 build/deps/qt-licenses。解压到新目录，缩减 PATH，测试 Windows 与 offscreen 平台、12 份 GUI 回放、命令行和 GUI 的报告一致性及 MAT 导入导出。验包通过后在 dist 下保留独立目录、ZIP 和 SHA-256。不要打包整个构建目录。
 
 现场数据、日志、凭据、配置、MATLAB 原工程及构建产物均留在本地。提交前检查 git status 与暂存内容。

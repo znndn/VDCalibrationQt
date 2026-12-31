@@ -18,6 +18,12 @@ ACC 阅读路线从 CalibrationPanel::accButton 到 Workbench::action、calculat
 新版只按 CanAll.node 遍历下发，本项目按所选和已备份节点求交，组中其余成员保持原值。X1 身体时钟改用 (2^32−1)/36，手套仍 /100。Full 的 Connect 不再主动设置 DeviceVersion，Qt 仍检查原始握手类型，电压取字节 13、14。新版 fig 1229.2 开放类型 0 为 X1 Link，VDWAP 仍称 VDSuit，身体 0–16，单项写改走 X1 掩码。Mini Flex 和 Mini Core 仍标不可用。新包 AcosAngle 对余弦做上下限保护，Orthogonal 的方阵阶数用 size(C,1)。getMotorSpeed 仍固定 3600°。
 Protocol 的 Parser、Decoder、Device 负责分帧、分组、连接和采集。Parameters 的 Group、changes、commitPlan 负责量化、差异和带读回的执行。Motion 的 motor、angleError、combineGyro 对应电机、姿态和多段联合校准。测试见 tests/protocol、parameters、motion.cpp。
 
+## 机型扩展与 Full 回归
+
+`src/core/DeviceLayout.h` 集中定义可寻址校准组、左右掌、手指范围和通信端点。Full 用 17 个组和 10 个指端，共 27 个节点。连接前检查机型是否已登记。新增机型需保留旧记录的机型编号，并核对协议分帧、时钟、参数分组、MAT 和回放测试。当前布局最多支持 31 个节点，超过此范围时需同时扩展掩码和记录格式。登记布局本身不表示设备已适配。
+
+`scripts/reference.ps1 -FullStream` 核对接收字节与 MATLAB 解码。`scripts/compare.ps1 -FullStartup` 对照整段保留的初始化缺节点记录。`vdtool replay-full-wire` 只重建可核验的诊断副本。正式联合仍使用 `combine`。详见[复现命令](evidence/full-laptop-20261231.md)。
+
 ## 界面与实机断点
 
 |MATLAB 入口|Qt 实现和入口|回归及边界|
@@ -52,4 +58,4 @@ Full 使用独立的 `ReadDataQuatRawTimsVDSuitFull`，其列求和原本已指�
 | `src/ui/Plot2DWidget.{h,cpp}` | Min-Max 保峰降采样、自适应刻度网格、可选 `'-*'` 标记、水平参考线（`mean±2σ` / `0.03 rad/s`）、竖线标注（分歧行/启停区间）、`优异/一般/差` 阈值色带、点击图例显隐、十字光标读值、缩放/平移/复位与 24/6 面 `DetectorMultFace` 网格模式 |
 | `src/ui/Plot3DWidget.{h,cpp}` | Eigen 3.4 软渲染 `plot3`/`scatter3`、`view([1,1,1])` 默认视角、三维坐标框与网格、参考球线框、拖拽旋转/滚轮缩放/Shift 或右键平移/双击复位 |
 | `src/ui/FigureGridWidget.{h,cpp}` | `getPlotNum(N)` 多子图面板、内联图例、点击子图放大与上/下切换、弹出独立窗口 |
-| `src/ui/ResultViewAdapter.{h,cpp}` | 只读适配层：按 `Session`/`Analysis` 构建 `DataView`、校准模长/3D/`2×3` 比例正交、`gyroCombined` 分段与时间对比、`basic`/`detectStatic`/`detectDynamic` 检测曲线、`motor` `2×1` 转速带、MAG 双路径对照、门禁徽章与参数量化表 |
+| `src/ui/ResultViewAdapter.{h,cpp}` | 只读适配层，按 `Session`/`Analysis` 构建 `DataView`、校准模长/3D/`2×3` 比例正交、`gyroCombined` 分段与时间对比、`basic`/`detectStatic`/`detectDynamic` 检测曲线、`motor` `2×1` 转速带、MAG 双路径对照、门禁徽章与拟合参数表 |

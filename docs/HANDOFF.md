@@ -4,7 +4,7 @@
 
 当前分支 `feature/vd-calibration`。截至本次核对，origin 为公开仓库，仅提交代码、合成测试和脱敏摘要。所有现场数据、备份及 MATLAB 副本留在忽略目录。
 
-先看 [12 月 31 日复核](evidence/verification-20261231.md)，按文末命令复跑。无设备可用时可先执行 `ctest --test-dir build/release -C Release --output-on-failure`。不要将 R001 和 R007 用于带时间修正的联合下发。保留 R002、R006，待现场条件允许时只针对两档验证时钟。实机写入、恢复、清空、Reset 仍须逐次单独确认。
+先看 [Full 复测及复现命令](evidence/full-laptop-20261231.md)。新机器使用独立构建目录，运行 `ctest --test-dir build/release-laptop --output-on-failure`。N007 可作为 36000 候选，N009 仅用于保留缺节点开头的 24000 诊断。下次先确认设备和参数基线，补录完整 24000，再采出厂 MAG。保留 R001 和 R007 作[时钟反例](evidence/verification-20261231.md)。实机写入、恢复、清空、Reset 仍须逐次单独确认。
 
 ## 2026-12-29 阶段版
 
