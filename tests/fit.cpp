@@ -1,8 +1,32 @@
 #include "algo/Calibration.h"
 #include <iostream>
 using namespace vd;
+static void checkFullColdStart() {
+    for (QString task : {"gyr24000", "static", "acc"}) {
+        auto cold = example(task, 1);
+        for (int i = 0; i < 5; ++i) {
+            auto& row = cold.batches[i].rows.front();
+            row.present &= ~(1u << cold.nodes.back());
+            row.samples.back() = {};
+        }
+        auto reference = cold;
+        for (int i = 0; i < 5; ++i)
+            reference.batches[i].rows.front().present |= 1u << cold.nodes.back();
+        Selector live(cold);
+        for (int i = 0; i < 200; ++i)
+            live.add(cold.batches[i]);
+        require(live.result().initialized == 200 && live.result().missing == 5,
+                "Full delayed glove must not shift the initialization window");
+        const auto actual = selectSamples(cold);
+        const auto expected = selectSamples(reference);
+        require(expected.done && actual.mask == expected.mask && actual.counts == expected.counts &&
+                    actual.missing == 5 && !replayComplete(cold, actual),
+                "match original x0 and selection, but reject incomplete device data");
+    }
+}
 int main() {
     try {
+        checkFullColdStart();
         auto s = example();
         auto a = analyze(s);
         auto& sel = a.selection;

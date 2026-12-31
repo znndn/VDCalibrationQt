@@ -324,6 +324,7 @@ Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, boo
     QStringList clockErrors;
     for (int j = 0; j < 4; ++j)
         if (auto s = sources[j]) {
+            a.checkOrigin(*s);
             auto& selected = selections[j];
             selected = selectSamples(*s);
             require(selected.done && !selected.missing, "所选档位未完成或缺帧");

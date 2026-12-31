@@ -116,6 +116,37 @@ static void checkFullEmbeddedPacket() {
         corrupt.back() ^= 1;
         require(broken.decode(corrupt + packet, 1, nullptr).size() == 1 && broken.parser.errors,
                 "bad outer checksum still detected, next packet recovered");
+        if (width == 15) {
+            s.task = "gyr24000";
+            s.options["capture"] = QJsonObject{{"incomplete", false}, {"gaps", 1}, {"errors", 4}};
+            auto next = packet;
+            next[1] = 1;
+            next.back() = char(quint8(next.back()) + 1);
+            Decoder old(s);
+            s.batches = {{1, packet.first(655), {}, {}}, {2, packet.sliced(655), {}, {}},
+                         {3, next, {}, old.decode(next, 3, nullptr)}};
+            auto replay = replayFullWire(s, nullptr);
+            require(replay.size() == 2 && replay.batches[1].rows[0].samples[0][9] == 2 &&
+                        replay.options.contains("wireReplay") && replay.captureOk() &&
+                        s.size() == 1 && !s.captureOk(), "reproduce dropped row, preserve source");
+            auto refuses = [](const Session& bad) {
+                try {
+                    replayFullWire(bad, nullptr);
+                    return false;
+                } catch (const std::runtime_error&) {
+                    return true;
+                }
+            };
+            auto damaged = s;
+            damaged.batches[0].rx.remove(100, 1);
+            require(refuses(damaged), "real byte loss must not be repairable");
+            damaged = s;
+            damaged.batches[2].rows[0].samples[0][2] += 1;
+            require(refuses(damaged), "changed values rejected");
+            damaged = s;
+            damaged.options["capture"] = QJsonObject{{"incomplete", true}, {"gaps", 1}, {"errors", 4}};
+            require(refuses(damaged), "interrupted capture rejected");
+        }
     }
 }
 static void checkReplay() {

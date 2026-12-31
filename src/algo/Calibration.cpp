@@ -213,6 +213,7 @@ Analysis analyze(const Session& s) {
     if (s.task == "angle" || s.task == "motor")
         return analyzeMotion(s);
     Analysis a;
+    a.checkOrigin(s);
     a.selection = selectSamples(s);
     auto& sel = a.selection;
     bool repair = s.task.startsWith("repair");

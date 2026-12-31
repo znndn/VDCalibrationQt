@@ -44,4 +44,6 @@ struct Decoder {
     Row project(const Row& r) const;
 };
 QString verifyDecode(const Session& session, const Profile* profile);
+// Reproduce an earlier Full framing error from intact bytes. Never edit the source.
+Session replayFullWire(Session session, const Profile* profile);
 } // namespace vd

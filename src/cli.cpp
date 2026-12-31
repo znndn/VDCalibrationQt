@@ -5,6 +5,7 @@
 #include "core/Report.h"
 #include "protocol/Protocol.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QTextStream>
 using namespace vd;
@@ -115,6 +116,19 @@ int main(int argc, char** argv) {
             require(valid, "机型编号无效");
             importRecording(readMat(path), model, args[4].toDouble(), args[5]).save(args[6]);
 #ifndef VD_OFFLINE_ONLY
+        } else if (action == "replay-full-wire" && args.size() == 4) {
+            QFile original(path);
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            require(original.open(QIODevice::ReadOnly) && hash.addData(&original),
+                    "无法核对原始录制文件");
+            auto profile = Profile::local();
+            auto s = replayFullWire(Session::load(path), &profile);
+            auto source = s.options.value("wireReplay").toObject();
+            source["sha256"] = QString::fromLatin1(hash.result().toHex());
+            s.options["wireReplay"] = source;
+            out << "Full 原始字节重放，仅供诊断，禁止下发。\n" << verifyDecode(s, &profile)
+                << "\n";
+            s.save(args[3]); // Recorder uses NewOnly, including for the original file.
         } else if (action == "decode") {
             auto p = Profile::local();
             out << verifyDecode(Session::load(path), &p) << "\n";

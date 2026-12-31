@@ -443,6 +443,51 @@ std::vector<Row> Decoder::decode(const Bytes& raw, double host, const Profile* c
     }
     return out;
 }
+Session replayFullWire(Session s, const Profile* profile) {
+    s.check();
+    const auto original = s.options.value("capture").toObject();
+    const qint64 gaps = original.value("gaps").toInteger();
+    require(s.model == SuitType::VDSuitFull && s.width == 15 &&
+                (s.task == "gyr8000" || s.task == "gyr24000" || s.task == "gyr36000") &&
+                !s.options.contains("wireReplay") && !s.options.contains("source") &&
+                !s.options.value("synthetic").toBool() &&
+                original.value("incomplete") == false && original.value("errors").toInteger() > 0 &&
+                gaps > 0 && s.size() > 0,
+            "只接受有帧错误和缺口、正常结束的 Full 原生 15 列记录");
+    const auto originalRows = s.size();
+    Decoder decoder(s);
+    QJsonArray recovered;
+    qint64 batchIndex = 0;
+    for (auto& b : s.batches) {
+        ++batchIndex;
+        auto rows = decoder.decode(b.rx, b.t, profile);
+        require(!decoder.parser.errors && !decoder.parser.discarded && !decoder.bad &&
+                    !decoder.missing, QString("原始字节或帧序不完整，批次 %1").arg(batchIndex));
+        // No guessed values, resampling, row deletion, timestamp repair or repositioning.
+        // Existing batches must be identical. Only previously empty reads may add rows.
+        if (!b.rows.empty()) {
+            require(rows.size() == b.rows.size(), "已记录批次行数发生变化");
+            for (size_t k = 0; k < rows.size(); ++k) {
+                const auto& a = rows[k];
+                const auto& old = b.rows[k];
+                require(a.present == old.present && a.tail == old.tail && a.samples == old.samples,
+                        QString("已记录样本发生变化，批次 %1").arg(batchIndex));
+            }
+        } else if (!rows.empty()) {
+            recovered.append(batchIndex);
+            b.rows = std::move(rows);
+        }
+    }
+    require(decoder.parser.pending.isEmpty() && s.size() - originalRows == gaps &&
+                decoder.parser.frames == s.size() && !recovered.isEmpty(),
+            "接收字节不完整或新增行与原帧序缺口不符");
+    s.options["wireReplay"] = QJsonObject{{"originalCapture", original},
+                                          {"originalRows", originalRows},
+                                          {"addedAtBatches", recovered}};
+    s.options["capture"] = QJsonObject{{"incomplete", false}, {"frames", decoder.parser.frames},
+                                       {"errors", 0}, {"gaps", 0}};
+    return s;
+}
 QString verifyDecode(const Session& s, const Profile* profile) {
     Decoder d(s);
     int row = 0, bi = 0, dropped = 0;

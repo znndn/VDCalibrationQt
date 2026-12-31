@@ -216,13 +216,23 @@ void Selector::consume(const Batch& b) {
         }
         return;
     }
-    for (auto it = begin; it != end; ++it)
-        for (int id : meta.nodes)
-            if (!(it->present & (1u << id))) {
-                ++out.missing;
-                out.message = "所选节点缺帧，请检查在线节点";
-                return;
-            }
+    // Full 的 get_acc / get_gyrWithSpeed / get_gyrWithStill 把原始整批
+    // data_init 累入 x0，含手套尚未上线时解码器留下的空列。不能推后第 200 行。
+    // 保留缺节点标志，禁止把这种诊断记录合并、导出系数或写回。
+    const bool fullInit = meta.model == SuitType::VDSuitFull && meta.width == 15 &&
+                          (dynamic || stationary || meta.task == "acc") &&
+                          out.initialized < initial;
+    int missingRows = 0;
+    for (const auto& row : b.rows)
+        if (std::any_of(meta.nodes.begin(), meta.nodes.end(),
+                        [&](int id) { return !(row.present & (1u << id)); }))
+            ++missingRows;
+    if (missingRows) {
+        out.missing += missingRows;
+        out.message = "所选节点缺帧，请检查在线节点";
+        if (!fullInit)
+            return;
+    }
     if (dynamic && n > window) {
         begin = end - window;
         n = window;

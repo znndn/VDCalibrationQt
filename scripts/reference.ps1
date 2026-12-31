@@ -2,8 +2,11 @@ param([string]$Source="$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717
       [string]$InputDir, [string]$Matlab='matlab.exe', [switch]$PrepareOnly,
       [string]$ConfirmedFullPort, [int]$Node=-1, [ValidateSet("probe","acc","static","mag","motor")][string]$Capture="probe",
       [ValidateSet(8000,24000,36000)][int]$Speed=36000,[int]$Circles=10,[int]$MotorId=0,
-      [string]$VdwapFile)
+      [string]$VdwapFile,[string[]]$FullStream)
 $ErrorActionPreference='Stop'
+if ($FullStream -and ($ConfirmedFullPort -or $InputDir -or $PrepareOnly)) {
+    throw 'FullStream is a separate offline check'
+}
 if ($VdwapFile) {
     if ($ConfirmedFullPort) { throw 'VDWAP override is for isolated offline verification only' }
     $VdwapFile=(Resolve-Path -LiteralPath $VdwapFile).Path
@@ -228,7 +231,7 @@ $mag=$mag -replace 'handles.info_text.String=','vd_hint=' -replace 'set\(h_mag,.
 [IO.File]::WriteAllText("$work\get_mag.m",$mag,$utf8)
 if(!$ConfirmedFullPort){
     # Exercise the six original numeric readers in isolation. Their only inputs
-    # are synthetic byte vectors and a deterministic host time, never a port.
+    # are byte vectors and a supplied host time, never a port.
     $wireText=[IO.File]::ReadAllText("$work\VDWAP.m",$utf8)
     foreach($device in 'VDSuitFull','mHandPro','X1'){
         foreach($format in 'BeforeAndAfter','QuatRawTims'){
@@ -255,6 +258,14 @@ Get-FileHash -LiteralPath $sourceFiles |
 Write-Host "Isolated reference: $work"
 if($PrepareOnly){return}
 $entry="vd_reference"
+if ($FullStream) {
+    $paths = foreach ($path in $FullStream) {
+        if ([IO.Path]::GetExtension($path) -ne '.vdr') { throw 'Expected native VDR files' }
+        (Resolve-Path -LiteralPath $path).Path
+    }
+    [IO.File]::WriteAllLines("$work\full-stream.txt",[string[]]$paths,$utf8)
+    $entry = 'vd_check_full'
+}
 if ($ConfirmedFullPort) {
     if ($ConfirmedFullPort -notmatch '^COM[0-9]+$' -or $Node -gt 16 -or ($Capture -ne "probe" -and $Node -lt 0)){throw 'Check target port and node'}
     $env:VD_CONFIRMED_PORT=$ConfirmedFullPort

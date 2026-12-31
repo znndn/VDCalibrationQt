@@ -635,6 +635,8 @@ QString describeParams(const LegacyParams& data, SuitType model) {
 }
 MatFile exportParams(const Session& s, const Analysis& analysis, MatFile previous) {
     s.check();
+    require(!analysis.wireReplay && !s.options.contains("wireReplay"),
+            "重新解码的诊断段不能导出参数");
     require(analysis.lowSpeedRows.isEmpty(),"动态 GYR 选入低速数据，仅供诊断，不能导出参数");
     require(analysis.complete(s), "记录或拟合不完整，不能导出参数");
     require(s.task == "acc" || s.task == "mag" || s.task == "gyroCombined" || gyroSlot(s.task) >= 0,

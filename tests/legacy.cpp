@@ -109,6 +109,17 @@ int main() {
         auto fit = analyze(dynamic);
         require(fit.lowSpeedRows.empty() && importParams(exportParams(dynamic, fit)).need == 10,
                 "regular GYR flags");
+        auto audited = dynamic;
+        audited.options["wireReplay"] = QJsonObject{{"originalRows", 1}};
+        reject([&] { exportParams(audited, analyze(audited)); }, "diagnostic GYR exported");
+        GyroSegments diagnostic{};
+        diagnostic[1] = std::make_shared<Session>(audited);
+        auto combinedAudit = joinGyro(diagnostic, true, {}, -1);
+        auto auditFit = analyze(combinedAudit);
+        require(auditFit.wireReplay && !auditFit.warnings.empty(), "diagnostic provenance lost");
+        reject([&] { exportParams(combinedAudit, auditFit); }, "joined diagnostic GYR exported");
+        reject([&] { merge(parsed.values, auditFit, combinedAudit.task, true); },
+               "joined diagnostic GYR eligible for write");
         Matrix speedsTest(3, 3);
         speedsTest << .03, 0, 0, 0, .031, 0, 0, 0, .005;
         fit.checkDynamicSpeed(1, speedsTest);

@@ -59,6 +59,13 @@ struct Analysis {
     Matrix motorInput;
     std::shared_ptr<const MagComparison> magComparison;
     bool motorSpeedEligible = false;
+    bool wireReplay = false;
+    void checkOrigin(const Session& s) {
+        if (!wireReplay && s.options.contains("wireReplay")) {
+            wireReplay = true;
+            warnings << "包含按原始字节重新解码的诊断段，禁止导出参数或下发";
+        }
+    }
     bool complete(const Session& s) const {
         return rejected.isEmpty() && lowSpeedRows.isEmpty() && replayComplete(s, selection);
     }
