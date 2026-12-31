@@ -261,32 +261,30 @@ int main(int argc, char** argv) {
                 out << mode << " rows=" << recorded.size() << " captureOk=" << recorded.captureOk()
                     << Qt::endl;
                 require(recorded.captureOk(), "采集存在错误或缺帧，请检查记录");
-                if (gyr) {
+                if (gyr || acc || stat) {
                     const auto selected = selectSamples(recorded);
                     out << "faces=" << selected.faces << " selected=" << selected.accepted
-                        << " done=" << selected.done << Qt::endl;
-                    Analysis check;
-                    for (int id : recorded.nodes)
-                        check.checkDynamicSpeed(id, samples(recorded, selected, id, 3));
-                    if (!check.lowSpeedRows.empty()) {
-                        out << "LOW_SPEED_ROWS_DETECTED=" << check.lowSpeedRows.first()
-                            << " (diagnosis only)" << Qt::endl;
-                        saveFile(dir.filePath("low-speed"), "diagnosis only\n");
+                        << " done=" << selected.done << " missing=" << selected.missing << Qt::endl;
+                    const auto clocks = checkClocks(recorded, selected);
+                    if (!clocks.raw.isEmpty() || !clocks.selected.isEmpty()) {
+                        const auto detail = (clocks.raw + clocks.selected).join('\n');
+                        saveFile(dir.filePath("clock-issues.txt"), detail.toUtf8());
+                        out << "CLOCK_ISSUES: see clock-issues.txt" << Qt::endl;
                     }
-                    if (selected.done)
+                    if (gyr && selected.accepted) {
+                        Analysis check;
+                        for (int id : recorded.nodes)
+                            check.checkDynamicSpeed(id, samples(recorded, selected, id, 3));
+                        if (!check.lowSpeedRows.empty()) {
+                            out << "LOW_SPEED_ROWS_DETECTED=" << check.lowSpeedRows.first()
+                                << " (diagnosis only)" << Qt::endl;
+                            saveFile(dir.filePath("low-speed"), "diagnosis only\n");
+                        }
+                    }
+                    if (!replayComplete(recorded, selected))
+                        saveFile(dir.filePath("incomplete-selection"), "diagnosis only\n");
+                    else if (!stat)
                         saveFile(dir.filePath("all-faces"), "24\n");
-                }
-                if (acc) {
-                    const auto selected = selectSamples(recorded);
-                    out << "faces=" << selected.faces << " selected=" << selected.accepted
-                        << " done=" << selected.done << Qt::endl;
-                    if (selected.done)
-                        saveFile(dir.filePath("all-faces"), "24\n");
-                }
-                if (stat) {
-                    const auto selected = selectSamples(recorded);
-                    out << "selected=" << selected.accepted << " done=" << selected.done
-                        << Qt::endl;
                 }
                 if (motorMode) {
                     try {
@@ -308,6 +306,8 @@ int main(int argc, char** argv) {
                         const auto analysis = analyze(recorded);
                         const QString text = summary(recorded, analysis);
                         saveFile(dir.filePath("detect-dynamic-summary.txt"), text.toUtf8());
+                        if (!analysis.complete(recorded))
+                            saveFile(dir.filePath("incomplete-selection"), "diagnosis only\n");
                         out << text << Qt::endl;
                     } catch (const std::exception& e) {
                         out << "DETECT_DYNAMIC_WARN=" << QString::fromUtf8(e.what()) << Qt::endl;

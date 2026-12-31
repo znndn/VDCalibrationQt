@@ -206,6 +206,27 @@ static const Session& validateSegments(const GyroSegments& sources) {
     require(first, "请选择已收集的档位");
     return *first;
 }
+void MotorRuns::add(const Session& run, const GyroSegments& gyro) {
+    const auto& base = validateSegments(gyro);
+    run.check();
+    require(run.task == "motor" && run.nodes.size() == 1, "测速记录应只包含一个传感器");
+    const auto device = run.options["device"].toString();
+    require(!device.isEmpty() && device == base.options["device"].toString() &&
+                run.model == base.model && run.hz == base.hz && !base.options["synthetic"].toBool(),
+            "测速和 GYR 的设备、机型或采样率不符");
+    const int motorId = run.options["motorId"].toInt(-1);
+    const int slot = gyroSlot("gyr" + QString::number(run.options["speed"].toInt()));
+    require(slot >= 0 && slot < 3 && !speed[slot], "测速档位无效或重复");
+    require(id < 0 || (motorId == id && run.nodes.first() == node &&
+                       run.options["oldG"] == original),
+            "请使用同一电机、传感器及原 GYR 参数的三档测速记录");
+    const auto a = analyzeMotion(run);
+    require(a.motorSpeedEligible, "测速记录不满足 10 圈实测速度条件");
+    id = motorId;
+    node = run.nodes.first();
+    original = run.options["oldG"];
+    speed[slot] = a.extra.first()(0, 0);
+}
 Session joinGyro(const GyroSegments& sources, bool time, const std::array<double, 3>& measured,
                  int motorId) {
     const Session& first = validateSegments(sources);
@@ -300,16 +321,23 @@ Analysis combineGyro(const std::array<std::shared_ptr<Session>, 4>& sources, boo
     Analysis a;
     std::array<Selection, 4> selections;
     const auto& base = validateSegments(sources);
+    QStringList clockErrors;
     for (int j = 0; j < 4; ++j)
         if (auto s = sources[j]) {
             auto& selected = selections[j];
             selected = selectSamples(*s);
             require(selected.done && !selected.missing, "所选档位未完成或缺帧");
+            const auto clocks = checkClocks(*s, selected);
+            a.warnings << clocks.raw << clocks.selected;
+            if (time)
+                clockErrors << clocks.selected;
             a.selection.accepted += selected.accepted;
             a.selection.faces += selected.faces;
             a.selection.mask.insert(a.selection.mask.end(), selected.mask.begin(),
                                     selected.mask.end());
         }
+    require(clockErrors.isEmpty(), "时间比例计算已停止，请核对各档的时钟回绕：\n" +
+                                       clockErrors.join('\n'));
     a.selection.done = true;
     for (int id : base.nodes) {
         GyroData data;

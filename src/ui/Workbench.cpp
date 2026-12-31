@@ -795,7 +795,7 @@ void Workbench::start(QString task) {
         ui.showEdit->setPlainText(
             "请将设备放入盒子中静置,\n一直静止等到数据收集完毕\n中途退出请按取消操作按钮");
     if (task.startsWith("gyr"))
-        ui.showEdit->setPlainText("请保持静止，电机暂不启动");
+        ui.showEdit->setPlainText("请保持当前朝向和转速稳定");
     auto notify = [this, display](Progress p) {
         QMetaObject::invokeMethod(
             this,
@@ -810,7 +810,7 @@ void Workbench::start(QString task) {
                 if (display->task.startsWith("gyr") && p.initialized >= 200 &&
                     !display->options.contains("dynamicStarted")) {
                     display->options["dynamicStarted"] = true;
-                    ui.showEdit->setPlainText("动态采集中\n初始化完成，按现场规程启动并保持旋转。\n"
+                    ui.showEdit->setPlainText("动态采集中\n初始化完成，请按现场规程保持匀速旋转。\n"
                                               "“请静止”指当前朝向还未稳定。程序不控制电机。");
                 }
                 window.statusBar()->showMessage(

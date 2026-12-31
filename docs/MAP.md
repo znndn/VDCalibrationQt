@@ -38,3 +38,5 @@ Protocol 的 Parser、Decoder、Device 负责分帧、分组、连接和采集�
 在 `test_protocol` 和 `vdtool example` 中，首列不回绕，其他列依次在单行批、两行批中回绕，再取后续批检查偏移是否保留。用相同的 `stream0_2_1`（X1 Link）和 `stream4_2_1`（DreamsCapX1）合成字节分别调用原始读函数，旧文件（SHA-256 前缀 `b4ae3ca9a636c420`）在输出第 3 行第 11 列开始偏离，身体 ID 0 多加 119.304647 秒，X1 的 ID 5、8 各多加 42.949673 秒。新文件（`c49f828efafc1017`）与 Qt 两组 1280、2330 个元素的最大绝对误差均为 0。完整隔离对照 151/151 通过，MAT 文件往返通过。这些是合成包验证，X1 真机仍待验。
 
 Full 使用独立的 `ReadDataQuatRawTimsVDSuitFull`，其列求和原本已指定维度，手指时钟补偿另受同批掌根回绕的条件限制。不能把 X1 结论外推到 Full。
+
+新增 Full 合成用例后共 152/152 通过。见 [12 月 31 日 Full 时间回跳与差异](evidence/verification-20261231.md)。在 `checkClocks` 可查看原始和入选行的首个回跳，在 `combineGyro` 可查看启用时间修正时的拦截。

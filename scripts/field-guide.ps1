@@ -3,7 +3,8 @@
 param(
     [string]$LocalRoot = 'D:\WorkSpace\VDCalibrationQt\local',
     [string]$Source = "$env:USERPROFILE\Downloads\出厂校准Full+mHand20260717",
-    [string]$BinDir = ''
+    [string]$BinDir = '',
+    [string]$VdwapFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,6 +85,9 @@ function Save-SessionState {
 }
 Load-SessionState
 
+function Get-GyrInstructions([int]$Speed) {
+    return "1. 按现场规程确认夹具、线缆与急停条件。记录 $Speed 档，先匀速再采集，保持初始转轴和转速稳定。`r`n2. 前 200 行完成后，按提示逐次改变转轴方向，每个方向保持稳定。程序不控制电机。`r`n3. 满 24 面自动结束。按规程停机。如需中断，安全优先，本段留作诊断。"
+}
 # 按优先级排列的实机测试清单（最省现场时间）
 $taskList = @(
     [pscustomobject]@{
@@ -98,17 +102,17 @@ $taskList = @(
     },
     [pscustomobject]@{
         Id='gyr24000'; Priority='P2'; Name='干净动态 GYR 24000 档 (无停机行)'; Est='~2 分钟'; Flag='--gyr-24000'; Prefix='gyr24k-clean'; Goal=24;
-        Instructions="1. 【重要】为避免启动间隙吸入低速行（原版不判绝对转速），请先开启 24000 档电机并保持单一固定朝向匀速稳态转动，再点击开始！`r`n2. 前 200 帧初始化完成后，保持匀速并依次切换不同转轴朝向。`r`n3. 依次切换不同转轴朝向，保持各方向稳态。`r`n4. 在【关闭电机之前】点击「结束并保存」，避免混入停机低速行！"
+        Instructions=(Get-GyrInstructions 24000)
         DoneHint='上次 152428 混入了 256 行低速数据被门禁拦截；本次验证干净动态 GYR 校准。'
     },
     [pscustomobject]@{
         Id='gyr8000'; Priority='P2'; Name='干净动态 GYR 8000 档 (联合校准)'; Est='~2 分钟'; Flag='--gyr-8000'; Prefix='gyr8k-clean'; Goal=24;
-        Instructions="1. 【重要】请先开启 8000 档电机并保持单一固定朝向匀速稳态转动，再点击开始（避免启动间隙吸入 <=0.03 rad/s 低速行）！`r`n2. 初始化完成后依次切换不同转轴方向。`r`n3. 【停机前】点击「结束并保存」。"
+        Instructions=(Get-GyrInstructions 8000)
         DoneHint='用于后续与 24000/36000/static 组装真实 gyroCombined 联合校准。'
     },
     [pscustomobject]@{
         Id='gyr36000'; Priority='P2'; Name='干净动态 GYR 36000 档 (联合校准)'; Est='~2 分钟'; Flag='--gyr-36000'; Prefix='gyr36k-clean'; Goal=24;
-        Instructions="1. 【重要】请先开启 36000 档电机并保持单一固定朝向匀速稳态转动，再点击开始（避免启动间隙吸入 <=0.03 rad/s 低速行）！`r`n2. 初始化完成后依次切换不同转轴方向。`r`n3. 【停机前】点击「结束并保存」。"
+        Instructions=(Get-GyrInstructions 36000)
         DoneHint='用于后续与 8000/24000/static 组装真实 gyroCombined 联合校准。'
     },
     [pscustomobject]@{
@@ -147,6 +151,19 @@ function Find-DefaultBackup {
 function Get-FileSha256Short([string]$path) {
     if (!$path -or !(Test-Path -LiteralPath $path)) { return '' }
     return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+}
+function Get-FieldCaptureIssue([string]$TaskId, [string]$Path) {
+    if (Test-Path -LiteralPath (Join-Path $Path 'stop')) { return '已取消' }
+    if (Test-Path -LiteralPath (Join-Path $Path 'incomplete-selection')) { return '选样未完成或节点缺帧' }
+    if (Test-Path -LiteralPath (Join-Path $Path 'low-speed')) { return '含低速(诊断)' }
+    if (($TaskId -like 'gyr*' -or $TaskId -eq 'acc') -and
+        !(Test-Path -LiteralPath (Join-Path $Path 'all-faces'))) { return '未满24面' }
+    if ($TaskId -like 'motor*' -and
+        !(Test-Path -LiteralPath (Join-Path $Path 'speed-eligible'))) { return '测速未通过' }
+    if ($TaskId -eq 'detectDynamic' -and
+        !(Test-Path -LiteralPath (Join-Path $Path 'detect-dynamic-summary.txt'))) { return '磁检未完成' }
+    if (Test-Path -LiteralPath (Join-Path $Path 'clock-issues.txt')) { return '时间倒退，需核对' }
+    return ''
 }
 function Detect-Ports([Windows.Forms.ComboBox]$combo) {
     $prev = $combo.Text
@@ -437,7 +454,7 @@ $listView.Add_SelectedIndexChanged({ Update-SelectedPanel })
 $btnRefreshPort.Add_Click({ Detect-Ports $cmbPort; Append-Log "已刷新串口列表 ($($cmbPort.Items.Count) 个 XR21V1410)" })
 
 $btnStart.Add_Click({
-    if ($state.activeProcess -and !$state.activeProcess.HasExited) { return }
+    if ($state.activeProcess) { return }
     $t = Get-SelectedTask
     if (!$t) { return }
     $port = $cmbPort.Text
@@ -469,6 +486,8 @@ $btnStart.Add_Click({
     $psi.EnvironmentVariables['PATH'] = $env:PATH
     $proc.StartInfo = $psi
     [void]$proc.Start()
+    $state.captureOut = $proc.StandardOutput.ReadToEndAsync()
+    $state.captureErr = $proc.StandardError.ReadToEndAsync()
     $state.activeProcess = $proc
     $state.activeDir = $outDir
     $state.activeTask = $t.Id
@@ -480,7 +499,7 @@ $btnStart.Add_Click({
     $btnCancel.Enabled = $true
     $banner.BackColor = [Drawing.Color]::FromArgb(255, 240, 195)
     $banner.ForeColor = [Drawing.Color]::FromArgb(120, 75, 0)
-    $banner.Text = '连接中，请先保持设备静止…'
+    $banner.Text = if ($t.Id -like 'gyr*') { '连接中，请保持当前转轴和转速稳定…' } else { '连接中，请先保持设备静止…' }
     Append-Log "启动 $($t.Id): $outDir"
 })
 
@@ -523,24 +542,37 @@ $btnCompare.Add_Click({
         return
     }
     Append-Log "开始离线 MATLAB 双算对照: $($t.Id) ..."
+    $state.tasks[$t.Id].status = '对照中'
+    Save-SessionState
+    Refresh-TaskList
     $form.Cursor = [Windows.Forms.Cursors]::WaitCursor
     try {
         $compareScript = Join-Path $PSScriptRoot 'compare.ps1'
         $toolExe = Join-Path $BinDir 'vdtool.exe'
-        $extra = @()
-        if ($t.Id -like 'gyr*') { $extra = @('-GyrSelection', '-Task', $t.Id) }
+        $issue = Get-FieldCaptureIssue $t.Id $recDir
+        $extra = @{}
+        if ($VdwapFile) { $extra.VdwapFile = $VdwapFile }
+        if ($issue -and $t.Id -like 'gyr*') {
+            $extra.GyrSelection = $true
+            $extra.Task = $t.Id
+        }
         & $compareScript -Source $Source -Recording $vdr -Tool $toolExe @extra 2>&1 | ForEach-Object {
             Append-Log ([string]$_)
         }
-        if ($LASTEXITCODE -eq 0) {
+        if ($LASTEXITCODE) { throw "对照未通过 ($LASTEXITCODE)" }
+        if ($issue) {
+            $state.tasks[$t.Id].status = $issue
+            Append-Log "保留采集告警：$issue。诊断对照不能作为校准通过依据。"
+        } else {
             $state.tasks[$t.Id].status = '双算通过'
-            Save-SessionState
-            Refresh-TaskList
         }
     } catch {
+        $state.tasks[$t.Id].status = '对照失败'
         Append-Log "对照失败: $($_.Exception.Message)"
     } finally {
         $form.Cursor = [Windows.Forms.Cursors]::Default
+        Save-SessionState
+        Refresh-TaskList
     }
 })
 
@@ -736,8 +768,8 @@ $timer.Add_Tick({
         } catch {}
     }
     if ($proc.HasExited) {
-        $stdout = $proc.StandardOutput.ReadToEnd()
-        $stderr = $proc.StandardError.ReadToEnd()
+        $stdout = $state.captureOut.GetAwaiter().GetResult()
+        $stderr = $state.captureErr.GetAwaiter().GetResult()
         $code = $proc.ExitCode
         $proc.Dispose()
         $state.activeProcess = $null
@@ -747,11 +779,12 @@ $timer.Add_Tick({
         if ($stdout) { Append-Log $stdout.Trim() }
         if ($stderr) { Append-Log "[ERR] $($stderr.Trim())" }
         if ($code -eq 0) {
-            if (Test-Path -LiteralPath (Join-Path $dir 'low-speed')) {
-                $state.tasks[$tid].status = '含低速(诊断)'
+            $issue = Get-FieldCaptureIssue $tid $dir
+            if ($issue) {
+                $state.tasks[$tid].status = $issue
                 $banner.BackColor = [Drawing.Color]::FromArgb(255, 215, 210)
                 $banner.ForeColor = [Drawing.Color]::FromArgb(150, 25, 20)
-                $banner.Text = '警告: 混入低速行 (<=0.03 rad/s)，仅供诊断禁下发！'
+                $banner.Text = "$issue。记录已保留，请查看日志"
             } elseif ($tid -eq 'versions') {
                 $state.needsRebootAfterVersions = $true
                 $state.tasks[$tid].status = '通过(需重启)'

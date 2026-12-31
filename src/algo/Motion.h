@@ -11,6 +11,15 @@ double measuredMotorSpeed(double speed, double circles);
 Vec angleError(const Matrix& quaternions);
 Analysis analyzeMotion(const Session& s);
 using GyroSegments = std::array<std::shared_ptr<Session>, 4>;
+// Speeds for one motor and one reference sensor. A missing slot stays zero
+// so joinGyro falls back to all three defaults, never a mixed set.
+struct MotorRuns {
+    int id = -1;
+    int node = -1;
+    std::array<double, 3> speed{};
+    QJsonValue original;
+    void add(const Session& run, const GyroSegments& gyro);
+};
 int gyroSlot(const QString& task);
 Session joinGyro(const GyroSegments& sources, bool time, const std::array<double, 3>& measured,
                  int motorId);

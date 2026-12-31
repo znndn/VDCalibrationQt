@@ -43,5 +43,11 @@ class Selector {
     std::vector<std::array<double, 3>> centers;
 };
 Selection selectSamples(const Session& s);
+struct ClockCheck {
+    QStringList raw, selected;
+};
+// Compare within one original segment. A jump on an excluded row can still
+// straddle two selected samples, so both timelines must be checked separately.
+ClockCheck checkClocks(const Session& s, const Selection& selection);
 bool replayComplete(const Session& s, const Selection& selection);
 } // namespace vd

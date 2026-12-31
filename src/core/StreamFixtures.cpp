@@ -28,7 +28,12 @@ Bytes packet(const Session& s, int address, quint32 mask, int step, bool stagger
             sensor += be(v, 2);
         bool fast = glove || (full && (slot == 5 || slot == 8 || slot >= 17));
         int us = step == 0 ? (fast ? 42000000 : 119000000) : step * 10000;
-        if (stagger) {
+        if (stagger && full) {
+            // Full's original reader applies a correction to fingers only if
+            // their palm wraps in the same read. Fingers 17 and 22 lead by one.
+            if (step == 1 && (id == 5 || id == 8 || id == 26))
+                us = 42948000;
+        } else if (stagger) {
             // X1: only non-leading columns wrap, first with a single row
             // and then a two-row read. A later read exposes stale offsets.
             const int at = glove ? (slot <= 2 ? slot : 0) : (id == 4 ? 1 : id == 16 ? 2 : 0);
@@ -65,7 +70,7 @@ Bytes incoming(const Session& s, int step, bool split, bool stagger = false) {
         return pair;
     }
     if (s.model == SuitType::VDSuitFull)
-        return packet(s, 255, body | hands, step);
+        return packet(s, 255, body | hands, step, stagger);
     Bytes result;
     if (s.model != SuitType::mHandPro)
         result += packet(s, 255, body, step, stagger);
@@ -105,17 +110,17 @@ void streamExamples(const QDir& directory, SuitType model) {
             s.nodes << id;
         const bool split = model == SuitType::VDSuitFull && layout < 2;
         const bool x1 = model == SuitType::VDSuit || model == SuitType::DreamsCapX1;
-        const int variations = split || (x1 && layout == 2) ? 2 : 1;
+        const int variations = model == SuitType::VDSuitFull || (x1 && layout == 2) ? 2 : 1;
         for (int variant = 0; variant < variations; ++variant) {
             const QString prefix = key + QString("_%1_%2").arg(layout).arg(variant);
             Decoder decoder(s);
             Bytes input;
             std::vector<Row> all;
-            const bool stagger = x1 && variant == 1;
+            const bool stagger = layout == 2 && variant == 1;
             int step = 0;
             for (int i = 0; i < (stagger ? 5 : 4); ++i) {
                 auto rx = incoming(s, step++, split && variant == 1, stagger);
-                if (stagger && i == 2)
+                if (x1 && stagger && i == 2)
                     rx += incoming(s, step++, false, true);
                 for (char c : rx)
                     input += QByteArray::number(i + 1) + ',' + QByteArray::number(quint8(c)) + '\n';

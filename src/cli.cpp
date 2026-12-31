@@ -9,30 +9,44 @@
 #include <QTextStream>
 using namespace vd;
 static void combine(const QStringList& args, QTextStream& out) {
-    require(args.size() >= 4, "vdtool combine NEW_DIR [--time] [--motor MAT ID] SEGMENT.vdr ...");
+    require(args.size() >= 4, "vdtool combine NEW_DIR [--time] [--motor MAT ID | "
+                              "--motor-run MOTOR.vdr ...] SEGMENT.vdr ...");
     QDir dest(args.at(2));
     require(!QFileInfo::exists(dest.absolutePath()), "联合结果需新的输出目录");
     GyroSegments parts{};
     bool time = false;
     std::array<double, 3> speed{};
     int motor = -1;
+    QStringList runs;
     for (int i = 3; i < args.size(); ++i) {
         auto arg = args.at(i);
         if (arg == "--time") {
             time = true;
         } else if (arg == "--motor") {
-            require(i + 2 < args.size() && motor < 0, "请提供一份电机 MAT 和电机编号");
+            require(i + 2 < args.size() && motor < 0 && runs.isEmpty(),
+                    "请提供一份电机 MAT 和电机编号，不能混用测速记录");
             auto file = args.at(++i);
             bool ok = false;
             motor = args.at(++i).toInt(&ok);
             require(ok && motor >= 0, "电机编号无效");
             speed = importParams(readMat(file)).motors.value(motor);
+        } else if (arg == "--motor-run") {
+            require(i + 1 < args.size() && motor < 0 && runs.size() < 3,
+                    "每个 --motor-run 后需要一份测速记录，最多三档，不能混用 MAT");
+            runs << args.at(++i);
         } else {
             auto part = std::make_shared<Session>(Session::load(arg));
             int slot = gyroSlot(part->task);
             require(slot >= 0 && !parts[slot], "联合校准只接收不重复的 GYR 档位或静止段");
             parts[slot] = std::move(part);
         }
+    }
+    if (!runs.isEmpty()) {
+        MotorRuns measured;
+        for (const auto& file : runs)
+            measured.add(Session::load(file), parts);
+        motor = measured.id;
+        speed = measured.speed;
     }
     auto s = joinGyro(parts, time, speed, motor);
     auto a = analyze(s);
@@ -49,7 +63,8 @@ int main(int argc, char** argv) {
     try {
         require(args.size() >= 3, "vdtool example DIR | replay FILE DIR | mag-stride FILE NEW_DIR "
                                   "| compare DIR MATLAB_RESULTS | combine NEW_DIR [--time] "
-                                  "[--motor MAT ID] SEGMENT.vdr ... | export-recording VDR MAT "
+                                  "[--motor MAT ID | --motor-run MOTOR.vdr ...] SEGMENT.vdr ... "
+                                  "| export-recording VDR MAT "
                                   "| convert MAT [MODEL HZ MODE] VDR | export-params NEW.mat "
                                   "[--base PREVIOUS.mat] RECORDING... | inspect-params MAT MODEL");
         auto action = args[1];

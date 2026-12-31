@@ -101,9 +101,79 @@ static void verifyMotorEligibility() {
             "stored speed validation");
 }
 
+static void verifyMotorRuns() {
+    auto ref = std::make_shared<Session>(example("gyr8000"));
+    ref->options = {{"device", "test"}};
+    GyroSegments sources{ref};
+    auto spin = motorExample(10);
+    spin.options.remove("synthetic");
+    spin.options["device"] = "test";
+    MotorRuns runs;
+    runs.add(spin, sources);
+    require(runs.id == 1 && runs.speed[1] > 0 &&
+                !joinGyro(sources, false, runs.speed, runs.id).options["measured"].toBool(),
+            "one motor run should use default speeds");
+    reject([&] { runs.add(spin, sources); }, "duplicate motor run");
+    spin.options["speed"] = 8000;
+    auto changed = spin;
+    changed.options["device"] = "other";
+    reject([&] { runs.add(changed, sources); }, "foreign motor run");
+    changed = spin;
+    changed.options["motorId"] = 2;
+    reject([&] { runs.add(changed, sources); }, "different motor");
+    changed = spin;
+    changed.options["oldG"] = QJsonArray{.01, 0, 0, 1, 1, 1, 0, 0, 0};
+    reject([&] { runs.add(changed, sources); }, "different original GYR parameters");
+    changed = spin;
+    changed.options["circles"] = 5;
+    reject([&] { runs.add(changed, sources); }, "ineligible motor run");
+    runs.add(spin, sources);
+    spin.options["speed"] = 36000;
+    runs.add(spin, sources);
+    require(joinGyro(sources, false, runs.speed, runs.id).options["measured"].toBool(),
+            "complete motor runs should use measured speeds");
+}
+
+static void verifyClockChecks() {
+    Session s;
+    s.nodes = {1, 4};
+    s.task = "gyr24000";
+    Batch b;
+    for (double t : {42., .1, .2}) {
+        Row r{18, 0, {Values{}, Values{}}};
+        r.samples[1][10] = t;
+        b.rows.push_back(r);
+    }
+    s.batches.push_back(b);
+    Selection sel;
+    sel.mask = {1, 0, 1};
+    auto clocks = checkClocks(s, sel);
+    require(clocks.raw.size() == 1 && clocks.raw.first().contains("1→2") &&
+                clocks.selected.size() == 1 && clocks.selected.first().contains("1→3") &&
+                clocks.selected.first().contains("gyr24000 节点 4"),
+            "missed clock discontinuity across excluded rows");
+    s.batches[0].rows[2].samples[1][10] = 43;
+    clocks = checkClocks(s, sel);
+    require(clocks.raw.size() == 1 && clocks.selected.isEmpty(), "raw-only clock drop");
+    s.batches[0].rows[1].present = 2;
+    require(checkClocks(s, sel).raw.isEmpty(), "stale data counted as a new clock");
+
+    auto segment = std::make_shared<Session>(example("gyr24000"));
+    GyroSegments inputs{nullptr, segment};
+    const auto last = segment->batches.size() / 2;
+    for (size_t i = last; i < segment->batches.size(); ++i)
+        for (auto& row : segment->batches[i].rows)
+            row.samples[1][10] -= 40.;
+    auto fit = combineGyro(inputs, false, {});
+    require(!fit.warnings.isEmpty() && fit.results.size() == 2, "untimed diagnostics");
+    reject([&] { combineGyro(inputs, true, {}); }, "timed fit accepted clock drop");
+}
+
 int main() {
     try {
         verifyMotorEligibility();
+        verifyMotorRuns();
+        verifyClockChecks();
         Matrix d = Matrix::Zero(6201, 5);
         for (int i = 0; i < d.rows(); ++i) {
             d(i, 3) = i * .01;

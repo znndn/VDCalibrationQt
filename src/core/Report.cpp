@@ -189,6 +189,7 @@ QString compare(const QString& dir, const QString& ref, bool& ok) {
                                         QDir::Files);
     for (auto& name : required)
         require(names.contains(name), "缺少 MATLAB 对照文件 " + name);
+    QMap<QString, bool> timeEnabled;
     for (auto name : names) {
         QFile a(QDir(dir).filePath(name)), b(QDir(ref).filePath(name));
         require(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly), "缺少比较文件 " + name);
@@ -196,6 +197,17 @@ QString compare(const QString& dir, const QString& ref, bool& ok) {
                      name.contains(".grade.") || name.endsWith(".invalidIteration.csv") ||
                      name.endsWith(".counts.csv");
         double atol = exact ? 0 : 1e-9, rtol = exact ? 0 : 1e-8;
+        const bool params = name.endsWith(".params.csv");
+        const QString task = name.section('_', 0, 0);
+        if (params && (task == "static" || task.startsWith("gyr")) &&
+            !timeEnabled.contains(task)) {
+            QFile options(QDir(dir).filePath(task + ".options.json"));
+            require(options.open(QIODevice::ReadOnly), "缺少时间修正设置 " + task);
+            timeEnabled[task] = json(options.readAll())["time"].toBool(task == "static");
+        }
+        const bool useTime = timeEnabled.value(task);
+        int quantized = 0;
+        double maxLsb = 0;
         double maxerr = 0, sum = 0;
         int count = 0, row = 0, worstRow = 1, worstCol = 1;
         QString fail;
@@ -215,7 +227,17 @@ QString compare(const QString& dir, const QString& ref, bool& ok) {
                     worstRow = row;
                     worstCol = col + 1;
                 }
-                if (e > atol + rtol * std::abs(dy) && fail.isEmpty())
+                // A floating-point PASS alone can hide a half-LSB boundary
+                // crossing. Column 10 of ACC/MAG is a radius, not a clock.
+                double lsb = 0;
+                if (params && (col < 9 || (col == 9 && useTime))) {
+                    const double scale = col == 9 ? 1e9 : 1e4;
+                    lsb = std::abs(std::round(dx * scale) - std::round(dy * scale));
+                    require(std::isfinite(lsb), name + " 参数量化溢出");
+                    maxLsb = std::max(maxLsb, lsb);
+                    ++quantized;
+                }
+                if ((lsb != 0 || e > atol + rtol * std::abs(dy)) && fail.isEmpty())
                     fail = QString(" first=(%1,%2)").arg(row).arg(col + 1);
             }
         }
@@ -223,8 +245,10 @@ QString compare(const QString& dir, const QString& ref, bool& ok) {
         if (!fail.isEmpty())
             passed = false;
         out << name << " n=" << count << " max=" << maxerr << " @(" << worstRow << "," << worstCol
-            << ") rmse=" << std::sqrt(sum / count) << (fail.isEmpty() ? " PASS" : " FAIL") << fail
-            << "\n";
+            << ") rmse=" << std::sqrt(sum / count);
+        if (quantized)
+            out << " quantized=" << quantized << " max_lsb=" << maxLsb;
+        out << (fail.isEmpty() ? " PASS" : " FAIL") << fail << "\n";
     }
     ok = passed;
     return result;

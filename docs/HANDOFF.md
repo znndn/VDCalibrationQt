@@ -1,4 +1,12 @@
-# 现场交接 · 2026-12-29 阶段版
+# 现场交接
+
+## 2026-12-31
+
+当前分支 `feature/vd-calibration`。截至本次核对，origin 为公开仓库，仅提交代码、合成测试和脱敏摘要。所有现场数据、备份及 MATLAB 副本留在忽略目录。
+
+先看 [12 月 31 日复核](evidence/verification-20261231.md)，按文末命令复跑。无设备可用时可先执行 `ctest --test-dir build/release -C Release --output-on-failure`。不要将 R001 和 R007 用于带时间修正的联合下发。保留 R002、R006，待现场条件允许时只针对两档验证时钟。实机写入、恢复、清空、Reset 仍须逐次单独确认。
+
+## 2026-12-29 阶段版
 
 开发分支 feature/vd-calibration，私有 origin 已核对。基线 de50f28，保留了中途的 be84b5c。以新版“出厂校准Full+mHand20260717”（fig 1229.2）为准。此次未写入、未 Reset、未恢复参数。COM3 已释放，当前只做离线工作。
 

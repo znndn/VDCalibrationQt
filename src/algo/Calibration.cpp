@@ -221,6 +221,10 @@ Analysis analyze(const Session& s) {
         a.warnings << "未达到原版自动结束条件，仅供诊断";
     if (sel.missing)
         a.warnings << "存在缺帧批次，禁止写入";
+    if (s.width == 15) {
+        const auto clocks = checkClocks(s, sel);
+        a.warnings << clocks.raw << clocks.selected;
+    }
     if (s.task == "mag" && s.width == 15) {
         if (s.options["correctMagStride"].toBool())
             a.warnings << "诊断对照按 15 列筛选和求解，禁止下发";

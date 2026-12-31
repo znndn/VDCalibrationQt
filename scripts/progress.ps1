@@ -1,4 +1,4 @@
-param([string]$Directory,[switch]$Mag,[switch]$Six,[switch]$Gyr)
+﻿param([string]$Directory,[switch]$Mag,[switch]$Six,[switch]$Gyr)
 Add-Type -AssemblyName System.Windows.Forms
 $form=New-Object Windows.Forms.Form
 $form.Text="VDSuitFull    ACC 出厂采集    只读"
@@ -29,7 +29,7 @@ $form.Controls.AddRange(@($title,$progress,$label,$button))
 if($Gyr){
     $progress.Visible=$false
     $form.Text='VDSuitFull    GYR    24000    只读'
-    $title.Text='请保持静止'
+    $title.Text='请保持当前朝向和转速稳定'
     $label.Text='正在连接中...'
     $button.Text='结束采集并保存'
 }elseif($Six){
@@ -69,12 +69,12 @@ $timer.Add_Tick({
             $v=(Get-Content -LiteralPath "$Directory\progress.tsv" -Encoding UTF8 -Tail 1 -ErrorAction Stop) -split "`t"
             if($v.Count -lt 6){return}
             if([int]$v[5] -lt 200){
-                $title.Text='请保持静止，电机暂不启动'
+                $title.Text='请保持当前朝向和转速稳定'
                 $label.Text=$v[1]
             }else{
                 $title.Text="动态采集中    已完成 $($v[3]) / 24 面"
-                $label.Text='初始化完成，按现场规程启动并保持旋转。'+[Environment]::NewLine+
-                    '“请静止”指当前朝向还未稳定。六面结束后，停稳电机并保存。'+[Environment]::NewLine+$v[1]
+                $label.Text='初始化完成，请按现场规程保持匀速旋转。'+[Environment]::NewLine+
+                    '“请静止”指当前朝向还未稳定。满 24 面自动结束。'+[Environment]::NewLine+$v[1]
             }
             return
         }

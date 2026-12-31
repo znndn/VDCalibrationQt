@@ -311,6 +311,51 @@ Selection selectSamples(const Session& s) {
     }
     return result;
 }
+ClockCheck checkClocks(const Session& s, const Selection& selection) {
+    ClockCheck result;
+    if (s.width != 15)
+        return result;
+    require(s.task != "gyroCombined" && selection.mask.size() == size_t(s.size()),
+            "时间检查需要原始分段和完整掩码");
+    struct Previous {
+        qsizetype index = 0;
+        double host = 0, sensor = 0;
+        bool reported = false;
+    };
+    std::vector<Previous> raw(s.nodes.size()), selected(s.nodes.size());
+    qsizetype index = 0;
+    for (const auto& batch : s.batches)
+        for (const auto& row : batch.rows) {
+            ++index;
+            for (qsizetype k = 0; k < s.nodes.size(); ++k) {
+                const int id = s.nodes[k];
+                if (!(row.present & (1u << id)))
+                    continue;
+                const auto& v = row.samples.at(k);
+                auto inspect = [&](Previous& p, QStringList& issues, const QString& kind) {
+                    if (p.reported)
+                        return;
+                    if (p.index && (v[9] < p.host || v[10] < p.sensor)) {
+                        const bool sensor = v[10] < p.sensor;
+                        issues << QString("%1 节点 %2 %3（原始行 %4→%5）%6时间倒退 %7 s")
+                                      .arg(s.task)
+                                      .arg(id)
+                                      .arg(kind)
+                                      .arg(p.index)
+                                      .arg(index)
+                                      .arg(sensor ? "传感器" : "主机")
+                                      .arg(sensor ? p.sensor - v[10] : p.host - v[9], 0, 'g', 10);
+                        p.reported = true;
+                    } else
+                        p = {index, v[9], v[10]};
+                };
+                inspect(raw[k], result.raw, QStringLiteral("全部样本"));
+                if (selection.mask[index - 1])
+                    inspect(selected[k], result.selected, QStringLiteral("入选样本"));
+            }
+        }
+    return result;
+}
 bool replayComplete(const Session& s, const Selection& selection) {
     const bool manual = s.task == "view" || s.task == "motor" || s.task == "angle";
     return s.captureOk() && !selection.missing && selection.accepted > 0 &&
